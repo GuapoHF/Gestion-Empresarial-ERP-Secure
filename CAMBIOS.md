@@ -1,0 +1,59 @@
+# Cambios — versión 1.2.0
+
+## Funciones nuevas
+
+### Notas de venta corregibles (Ventas → Notas de Venta)
+Cuando un cajero se equivoca, la nota **se corrige**: no se borra ni se rehace a mano.
+
+- Cada cobro del **Punto de Venta** genera una nota con folio consecutivo (`NV-2026-000001`), descuenta
+  existencias, registra la salida en el **Kardex** y emite la **factura**, todo en una sola operación del
+  servidor (si algo falla, no se guarda nada a medias).
+- El ticket se puede ver e **imprimir** (formato de 80 mm) al cobrar y en cualquier momento después.
+- **Corregir**: cambiar cantidades, precios, agregar o quitar telas, cliente o forma de pago. Es obligatorio
+  escribir el motivo. El inventario, el Kardex y la factura se ajustan **solo por la diferencia**.
+- **Cancelar**: devuelve todo al inventario y deja la factura como *Anulada*.
+- **Historial**: cada nota guarda todas sus versiones con quién, cuándo, por qué y qué cambió. El ticket
+  reimpreso dice *NOTA CORREGIDA · VERSIÓN N* o *NOTA CANCELADA*. También queda en la Bitácora.
+- **Permisos**: vender requiere *Registrar* en Punto de Venta; corregir requiere *Editar* en Notas de Venta;
+  cancelar requiere *Eliminar* (por defecto solo el Administrador, como la autorización de un supervisor).
+- El precio de venta lo toma el servidor del catálogo de Inventarios: no se puede alterar desde el navegador.
+- En el Punto de Venta ya se pueden vender **metros con decimales** (ej. 2.5 m).
+
+### Comparativo de inventario (Inventarios → Comparativo)
+- Agrupa por **día, semana o mes** y elige el rango de fechas que quieras.
+- Compara contra el **periodo anterior** o contra el **primer periodo** del rango.
+- Muestra existencias por tela, el cambio (cantidad y %), el valor del inventario, una gráfica por periodo
+  y lo **vendido** en cada periodo (según las notas del Punto de Venta).
+- Filtros por categoría y por tela, y exportación a CSV (Excel).
+- El sistema guarda una foto del inventario cada día que hay movimientos. El historial empieza el día en
+  que se instala esta versión; los periodos anteriores aparecen como "Sin datos".
+
+## Errores corregidos
+
+- **Pérdida de datos con más de 500 registros**: el servidor solo devolvía los primeros 500 y el siguiente
+  guardado borraba el resto. Ahora se leen y guardan hasta 20,000 registros por sección.
+- **El Punto de Venta no descontaba inventario** ni registraba el Kardex.
+- **Reportes Globales** mostraba el error *"currentView.columns is not iterable"*.
+- **Modo local sin Supabase** (`SUPABASE_DB_URL=local`): no se podía iniciar sesión.
+- Usuarios con permiso **solo de consulta** podían sobrescribir datos de una sección.
+- Métricas de **Proveedores** sumaban el plazo de crédito ("30 días") como si fuera saldo por pagar.
+- **Margen objetivo promedio** (Costos) usaba la columna de descuento máximo.
+- Eliminar un registro no pedía **confirmación**.
+- Las órdenes y recepciones creadas desde flujos usaban números aleatorios (`OC-2026-4821`) en lugar del
+  consecutivo.
+- En el Punto de Venta, el cliente y la forma de pago se reiniciaban al agregar otra tela.
+- Reportes contables abrían en *enero 2026* en lugar del mes actual.
+- La Bitácora mostraba códigos internos (`AUTH_LOGIN_SUCCESS`) en lugar de descripciones.
+
+## Vistas corregidas
+
+- En celular **no aparecía el botón de cerrar sesión** ni el usuario.
+- En celular, Bitácora, Catálogos y las barras de filtros dejaban grandes espacios vacíos.
+- El ícono de búsqueda era una flecha (›) en lugar de una lupa.
+- El menú lateral no tenía **Costos** ni **Reportes** (solo se llegaba desde el Dashboard).
+
+## Publicación
+
+- `render.yaml`: publicación como página web con HTTPS y actualizaciones automáticas.
+- `INICIAR-WINDOWS.bat` e `iniciar.sh`: instalación en una PC con doble clic.
+- Guía paso a paso en `DESPLIEGUE.md`. `/api/health` ahora muestra la versión publicada.

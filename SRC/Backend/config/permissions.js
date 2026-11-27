@@ -9,9 +9,9 @@ const ROLE_MODULES = Object.freeze({
 });
 
 const MODULE_VIEWS_MAP = Object.freeze({
-  inventarios: ["productos", "kardex", "almacenes", "lotes"],
+  inventarios: ["productos", "kardex", "almacenes", "lotes", "comparativo"],
   compras: ["proveedores", "requisiciones", "ordenes", "recepciones", "pagos"],
-  ventas: ["clientes", "cotizaciones", "pedidos", "facturas", "cobranza", "pos"],
+  ventas: ["clientes", "cotizaciones", "pedidos", "facturas", "cobranza", "pos", "notas"],
   contabilidad: ["movimientos", "bancos", "estados"],
   costos: ["hojas", "margenes"],
 });
@@ -171,6 +171,22 @@ function requireModuleAccess(user, moduleKey, viewKey = null) {
   throw httpForbidden("No tienes permisos para acceder a este modulo o seccion.");
 }
 
+// Verifica una accion concreta (0=Consultar, 1=Registrar, 2=Editar, 3=Eliminar) sobre una seccion.
+function canPerformAction(user, moduleKey, viewKey, actionIndex) {
+  if (!user || typeof user !== "object") return false;
+  if (user.role === "Administrador" || user.isGlobalAdmin) return true;
+  if (!canAccessModule(user, moduleKey, viewKey)) return false;
+  const perms = normalizePermissions(user.permissions || null, user.role);
+  return Boolean(perms[moduleKey]?.actions?.[actionIndex]);
+}
+
+const ACTION_LABELS = ["consultar", "registrar", "editar", "eliminar"];
+
+function requireAction(user, moduleKey, viewKey, actionIndex) {
+  if (canPerformAction(user, moduleKey, viewKey, actionIndex)) return;
+  throw httpForbidden(`No tienes permiso para ${ACTION_LABELS[actionIndex] || "operar"} en esta seccion.`);
+}
+
 function requireAdminRole(user) {
   if (!user || user.role !== "Administrador") {
     throw httpForbidden("Se requiere rol de Administrador para realizar esta operacion.");
@@ -216,9 +232,11 @@ module.exports = {
   MODULE_VIEWS_MAP,
   ROLE_MODULES,
   canAccessModule,
+  canPerformAction,
   normalizePermissions,
   requireAdminRole,
   requireGlobalAdminRole,
+  requireAction,
   requireModuleAccess,
   resolveTenantCompanyId,
 };

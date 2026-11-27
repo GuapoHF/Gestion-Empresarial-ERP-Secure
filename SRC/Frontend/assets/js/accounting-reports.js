@@ -1,5 +1,9 @@
 const reportType = document.querySelector("#report-type");
 const reportPeriod = document.querySelector("#report-period");
+if (reportPeriod && !new URLSearchParams(window.location.search).get("periodo")) {
+  const now = new Date();
+  reportPeriod.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
 const reportCompanyField = document.querySelector("#report-company-field");
 const reportCompany = document.querySelector("#report-company");
 const reportStatus = document.querySelector("#report-status");

@@ -1,6 +1,6 @@
 const pool = require("../config/connection");
 const { listCompanies } = require("../config/db");
-const { requireModuleAccess, resolveTenantCompanyId } = require("../config/permissions");
+const { canPerformAction, requireModuleAccess, resolveTenantCompanyId } = require("../config/permissions");
 const { logSecurityEvent } = require("../config/audit");
 const {
   assertAllowedFields,
@@ -10,6 +10,22 @@ const {
 } = require("../config/validator");
 
 let recordsTablePromise = null;
+
+// Limite de filas por conjunto. Antes era 500 y, al superarlo, la lectura paginada devolvia
+// solo una parte y el siguiente guardado sobrescribia (borraba) el resto.
+const MAX_DATASET_ROWS = 20000;
+
+// Hooks que se ejecutan dentro de la misma transaccion cuando se guarda un conjunto
+// (ej. foto diaria de inventario para el comparativo semanal/mensual).
+const afterSaveHooks = [];
+function onDatasetSaved(hook) {
+  afterSaveHooks.push(hook);
+}
+async function runAfterSaveHooks(connection, companyId, moduleKey, viewKey, rows) {
+  for (const hook of afterSaveHooks) {
+    await hook(connection, companyId, moduleKey, viewKey, rows);
+  }
+}
 
 async function assertActiveCompany(companyId) {
   const companies = await listCompanies();
@@ -100,7 +116,7 @@ async function getDataset(user, query = {}) {
   requireModuleAccess(user, moduleKey, SHARED_CATALOG_VIEWS.has(viewKey) ? null : viewKey);
   const companyId = resolveTenantCompanyId(user, query.companyId);
   await assertActiveCompany(companyId);
-  const { limit, offset } = parsePagination(query, 500, 1000);
+  const { limit, offset } = parsePagination(query, MAX_DATASET_ROWS, MAX_DATASET_ROWS);
   const [rows] = await pool.query(
     "SELECT rows_json, updated_at FROM business_datasets WHERE company_id = ? AND module_key = ? AND view_key = ? LIMIT 1",
     [companyId, moduleKey, viewKey]
@@ -123,10 +139,15 @@ async function saveDataset(user, body = {}) {
   assertAllowedFields(body, ["moduleKey", "viewKey", "rows", "companyId"], "guardado de registros");
   const { moduleKey, viewKey } = validateModuleAndView(body.moduleKey, body.viewKey);
   requireModuleAccess(user, moduleKey, SHARED_CATALOG_VIEWS.has(viewKey) ? null : viewKey);
+  if (!SHARED_CATALOG_VIEWS.has(viewKey) && ![1, 2, 3].some((action) => canPerformAction(user, moduleKey, viewKey, action))) {
+    const error = new Error("Tu perfil solo permite consultar esta seccion; no puedes guardar cambios.");
+    error.statusCode = 403;
+    throw error;
+  }
   const companyId = resolveTenantCompanyId(user, body.companyId);
   await assertActiveCompany(companyId);
-  if (!Array.isArray(body.rows) || body.rows.length > 500) {
-    throw new Error("El conjunto de registros no es valido o excede el limite permitido (500 filas).");
+  if (!Array.isArray(body.rows) || body.rows.length > MAX_DATASET_ROWS) {
+    throw new Error(`El conjunto de registros no es valido o excede el limite permitido (${MAX_DATASET_ROWS} filas).`);
   }
   const submittedRows = body.rows.map((row) => {
     if (!Array.isArray(row) || row.length > 30) throw new Error("Uno de los registros no tiene el formato esperado.");
@@ -144,6 +165,7 @@ async function saveDataset(user, body = {}) {
        SET rows_json = EXCLUDED.rows_json, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`,
       [companyId, moduleKey, viewKey, JSON.stringify(rows), user.id]
     );
+    await runAfterSaveHooks(connection, companyId, moduleKey, viewKey, rows);
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -161,4 +183,68 @@ async function saveDataset(user, body = {}) {
   return { saved: true, companyId, rows };
 }
 
-module.exports = { ensureRecordsTable, getDataset, saveDataset };
+// Lee un conjunto dentro de una transaccion (bloqueando la fila) para modificarlo en servidor.
+async function readDatasetForUpdate(connection, companyId, moduleKey, viewKey) {
+  const [rows] = await connection.query(
+    "SELECT rows_json FROM business_datasets WHERE company_id = ? AND module_key = ? AND view_key = ? LIMIT 1 FOR UPDATE",
+    [companyId, moduleKey, viewKey]
+  );
+  if (!rows.length) return [];
+  try {
+    const data = JSON.parse(rows[0].rows_json);
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+// Guarda un conjunto desde el servidor dentro de una transaccion existente, asignando folios SER-*.
+async function writeDatasetInTransaction(connection, user, companyId, moduleKey, viewKey, rows) {
+  if (rows.length > MAX_DATASET_ROWS) {
+    throw new Error(`El conjunto ${moduleKey}/${viewKey} excede el limite de ${MAX_DATASET_ROWS} filas.`);
+  }
+  const cleanRows = rows.map((row) => row.map((value) => sanitizeText(value ?? "", 500)));
+  const numbered = await assignSerialNumbers(connection, companyId, moduleKey, viewKey, cleanRows);
+  await connection.query(
+    `INSERT INTO business_datasets (company_id, module_key, view_key, rows_json, updated_by)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (company_id, module_key, view_key) DO UPDATE
+     SET rows_json = EXCLUDED.rows_json, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`,
+    [companyId, moduleKey, viewKey, JSON.stringify(numbered), user.id]
+  );
+  await runAfterSaveHooks(connection, companyId, moduleKey, viewKey, numbered);
+  return numbered;
+}
+
+// Siguiente folio consecutivo por empresa (ej. NV-2026-000001), seguro ante ventas simultaneas.
+async function nextSequenceValue(connection, companyId, moduleKey, viewKey) {
+  await connection.query(
+    `INSERT INTO business_serial_sequences (company_id, module_key, view_key, next_value)
+     VALUES (?, ?, ?, 1) ON CONFLICT (company_id, module_key, view_key) DO NOTHING RETURNING next_value`,
+    [companyId, moduleKey, viewKey]
+  );
+  const [sequences] = await connection.query(
+    `SELECT next_value FROM business_serial_sequences
+     WHERE company_id = ? AND module_key = ? AND view_key = ? FOR UPDATE`,
+    [companyId, moduleKey, viewKey]
+  );
+  const value = Number(sequences[0].next_value);
+  await connection.query(
+    `UPDATE business_serial_sequences SET next_value = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE company_id = ? AND module_key = ? AND view_key = ?`,
+    [value + 1, companyId, moduleKey, viewKey]
+  );
+  return value;
+}
+
+module.exports = {
+  MAX_DATASET_ROWS,
+  assertActiveCompany,
+  ensureRecordsTable,
+  getDataset,
+  nextSequenceValue,
+  onDatasetSaved,
+  readDatasetForUpdate,
+  saveDataset,
+  writeDatasetInTransaction,
+};

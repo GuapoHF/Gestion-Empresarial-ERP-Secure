@@ -265,7 +265,61 @@ async function getAccountingReport(type, period, companyId) {
   return data.report;
 }
 
+function companyQuery(params = {}, companyId) {
+  const query = new URLSearchParams();
+  const targetCompanyId = companyId || getCurrentUser()?.companyId;
+  if (targetCompanyId) query.set("companyId", targetCompanyId);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.set(key, value);
+  });
+  return query;
+}
+
+async function getInventoryComparison(filters = {}, companyId) {
+  return requestJson(`/inventory/comparison?${companyQuery(filters, companyId)}`);
+}
+
+async function listSalesNotes(filters = {}, companyId) {
+  const data = await requestJson(`/sales-notes?${companyQuery(filters, companyId)}`);
+  return data.notes || [];
+}
+
+async function getSalesNote(id, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}?${companyQuery({}, companyId)}`);
+  return data.note;
+}
+
+async function createSalesNote(payload, companyId) {
+  const data = await requestJson("/sales-notes", {
+    method: "POST",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
+async function correctSalesNote(id, payload, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}/correct`, {
+    method: "POST",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
+async function cancelSalesNote(id, reason, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    body: { reason, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
 window.gestionUserDb = {
+  cancelSalesNote,
+  correctSalesNote,
+  createSalesNote,
+  getInventoryComparison,
+  getSalesNote,
+  listSalesNotes,
   approveRegistration,
   createEmployee,
   createUser,

@@ -110,6 +110,8 @@ function rowsWithSerialPlaceholder(datasetRows, viewDefinition = currentView) {
 let rows = rowsWithSerialPlaceholder(loadRows(currentKey, currentViewKey, currentView.rows || []));
 let editIndex = null;
 let posCart = [];
+let posClient = "Publico general";
+let posPayment = "Efectivo";
 let posTaxName = activeUser().countryCode === "MX" ? "IVA" : "ISV";
 let posTaxRate = Number(activeUser().taxRate ?? (activeUser().countryCode === "MX" ? 16 : 15));
 
@@ -191,8 +193,10 @@ async function syncDataset() {
       );
     }
     renderMetrics();
-    renderFilterOptions();
-    renderTable();
+    if (Array.isArray(currentView.columns)) {
+      renderFilterOptions();
+      renderTable();
+    }
   } catch (error) {
     showToast(`${error.message} Se muestran los datos disponibles en este navegador.`, true);
   }
@@ -255,7 +259,7 @@ function moduleRows(moduleKey, viewKey) {
 
 function metricDependencies(metricType) {
   const dependencies = {
-    "purchase-suppliers": [["compras", "proveedores"]],
+    "purchase-suppliers": [["compras", "proveedores"], ["compras", "pagos"]],
     "purchase-orders": [["compras", "proveedores"], ["compras", "ordenes"], ["compras", "recepciones"]],
     "purchase-payables": [["compras", "pagos"]],
     "sales-clients": [["ventas", "clientes"], ["ventas", "cobranza"]],
@@ -318,7 +322,7 @@ function operationalMetrics(metricType) {
     const sheets = moduleRows("costos", "hojas");
     const marginsList = moduleRows("costos", "margenes");
     const avgCost = sheets.length ? totalAt(sheets, 5) / sheets.length : 0;
-    const avgTargetMargin = marginsList.length ? totalAt(marginsList, 3) / marginsList.length : 0;
+    const avgTargetMargin = marginsList.length ? totalAt(marginsList, 2) / marginsList.length : 0;
     return [
       ["Hojas de costo", String(sheets.length), "Lotes textiles costeados"],
       ["Costo unitario prom.", currency(avgCost, 2), `Sobre ${sheets.length} hojas registradas`],
@@ -401,9 +405,9 @@ function purchaseMetrics(metricType) {
   if (metricType === "purchase-suppliers") {
     return [
       ["Proveedores activos", String(activeSuppliers.length), `${suppliers.length} proveedores registrados`],
-      ["Credito disponible", fmtCurrency(suppliers.reduce((total, row) => total + numericValue(row[4]), 0)), `${suppliers.filter((row) => numericValue(row[4]) > 0).length} lineas autorizadas`],
-      ["Con saldo abierto", String(suppliers.filter((row) => numericValue(row[5]) > 0).length), "Proveedores con saldo por pagar"],
-      ["Saldo acumulado", fmtCurrency(suppliers.reduce((total, row) => total + numericValue(row[5]), 0)), "En cuentas de proveedores"],
+      ["Credito autorizado", fmtCurrency(suppliers.reduce((total, row) => total + numericValue(row[4]), 0)), `${suppliers.filter((row) => numericValue(row[4]) > 0).length} lineas autorizadas`],
+      ["Con saldo abierto", String(new Set(payables.filter((row) => !/pagado/i.test(row[6]) && numericValue(row[4]) > 0).map((row) => row[1])).size), "Proveedores con saldo por pagar"],
+      ["Saldo acumulado", fmtCurrency(payables.filter((row) => !/pagado/i.test(row[6])).reduce((total, row) => total + numericValue(row[4]), 0)), "En cuentas por pagar abiertas"],
     ];
   }
   if (metricType === "purchase-orders") {
@@ -696,7 +700,7 @@ function renderPos() {
       activeUser().company || "Sucursal Principal"
     )}</p></div><button type="button" data-pos="clear"${posCart.length ? "" : " disabled"}>Vaciar</button></div>
     <label class="pos-field"><span>Cliente</span><select id="pos-client-select">${clientNames
-      .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+      .map((name) => `<option value="${escapeHtml(name)}"${name === posClient ? " selected" : ""}>${escapeHtml(name)}</option>`)
       .join("")}</select></label>
     <div class="pos-cart-items">${
       posCart.length
@@ -707,7 +711,9 @@ function renderPos() {
                   item.unit
                 )}</small></div><div class="pos-quantity"><button type="button" data-pos="decrease" data-id="${escapeHtml(
                   item.id
-                )}" aria-label="Reducir cantidad">-</button><span>${item.quantity}</span><button type="button" data-pos="increase" data-id="${escapeHtml(
+                )}" aria-label="Reducir cantidad">-</button><input class="pos-qty-input" type="number" min="0.001" step="any" value="${item.quantity}" data-pos-qty="${escapeHtml(
+                  item.id
+                )}" aria-label="Cantidad de ${escapeHtml(item.name)}" /><button type="button" data-pos="increase" data-id="${escapeHtml(
                   item.id
                 )}" aria-label="Aumentar cantidad">+</button></div><strong>${money(item.price * item.quantity)}</strong></div>`
             )
@@ -721,7 +727,9 @@ function renderPos() {
     <div><span id="pos-tax-label">${escapeHtml(posTaxName || "Impuesto")} ${taxRate}%</span><strong id="pos-tax-amount">${money(
       tax
     )}</strong></div><div class="pos-total"><span>Total</span><strong id="pos-total-amount">${money(total)}</strong></div></div>
-    <label class="pos-field"><span>Forma de pago</span><select id="pos-payment-method"><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option><option>Credito autorizado</option></select></label>
+    <label class="pos-field"><span>Forma de pago</span><select id="pos-payment-method">${["Efectivo", "Tarjeta", "Transferencia", "Credito autorizado"]
+      .map((method) => `<option${method === posPayment ? " selected" : ""}>${method}</option>`)
+      .join("")}</select></label>
     <button class="primary-action pos-complete" type="button" data-pos="complete"${
       posCart.length ? "" : " disabled"
     }>Cobrar y emitir factura</button></aside></div>`;
@@ -744,6 +752,12 @@ function renderPos() {
     document.querySelector("#pos-tax-amount").textContent = money(updatedTax);
     document.querySelector("#pos-total-amount").textContent = money(subtotal + updatedTax);
   };
+  document.querySelector("#pos-client-select").addEventListener("change", (event) => {
+    posClient = event.target.value;
+  });
+  document.querySelector("#pos-payment-method").addEventListener("change", (event) => {
+    posPayment = event.target.value;
+  });
   taxNameInput.addEventListener("input", updateTax);
   taxRateInput.addEventListener("input", updateTax);
 }
@@ -756,35 +770,62 @@ async function handlePosAction(button) {
   if (action === "add" && product) {
     cartItem ? (cartItem.quantity += 1) : posCart.push({ ...product, quantity: 1 });
   }
-  if (action === "increase" && cartItem) cartItem.quantity += 1;
+  if (action === "increase" && cartItem) cartItem.quantity = Math.round((cartItem.quantity + 1) * 1000) / 1000;
   if (action === "decrease" && cartItem) {
-    cartItem.quantity -= 1;
+    cartItem.quantity = Math.round((cartItem.quantity - 1) * 1000) / 1000;
     if (cartItem.quantity <= 0) posCart = posCart.filter((item) => item.id !== cartItem.id);
   }
   if (action === "clear") posCart = [];
   if (action === "complete" && posCart.length) {
     const client = document.querySelector("#pos-client-select")?.value || "Publico general";
-    const subtotal = posCart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const total = subtotal * (1 + (Number.isFinite(posTaxRate) ? posTaxRate : 0) / 100);
+    const paymentMethod = document.querySelector("#pos-payment-method")?.value || "Efectivo";
     button.disabled = true;
-    button.textContent = "Emitiendo factura...";
+    button.textContent = "Registrando venta...";
     try {
-      const today = new Intl.DateTimeFormat(activeUser().locale || "es-HN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-        .format(new Date())
-        .replace(".", "");
-      const { targetView, documentNumber } = await nextTargetDocument("ventas", "facturas");
-      const sequence = documentNumber.match(/(\d+)$/)?.[1] || "1";
-      const correlative = `${targetView.autoCorrelative.prefix}-${sequence.padStart(targetView.autoCorrelative.digits, "0")}`;
-      await appendTargetRow("ventas", "facturas", [documentNumber, client, correlative, today, currency(total, 2), "Pagada"]);
+      // El servidor calcula precios y totales, descuenta inventario, registra el Kardex,
+      // emite la factura y guarda la nota (corregible desde Ventas > Notas de Venta).
+      const note = await window.gestionUserDb.createSalesNote(
+        {
+          client,
+          paymentMethod,
+          taxName: posTaxName.trim() || "Impuesto",
+          taxRate: Number.isFinite(posTaxRate) ? posTaxRate : 0,
+          items: posCart.map((item) => ({ code: item.id, quantity: item.quantity })),
+        },
+        activeCompanyId()
+      );
       posCart = [];
-      showToast(`Factura ${documentNumber} emitida y registrada en Ventas.`);
+      posClient = "Publico general";
+      posPayment = "Efectivo";
+      await refreshPosInventory();
+      window.SalesNotesUI.showTicketDialog(note, { title: "Venta registrada" });
+      const warning = note.stockWarnings?.length ? ` Atencion: existencia negativa en ${note.stockWarnings.join(", ")}.` : "";
+      showToast(`Nota ${note.folio} y factura ${note.invoiceNumber} registradas.${warning}`, Boolean(warning));
     } catch (error) {
       showToast(error.message || "No se pudo registrar la venta.", true);
     }
+  }
+  renderPos();
+}
+
+async function refreshPosInventory() {
+  try {
+    const dataset = await window.gestionUserDb.getDataset("inventarios", "productos", activeCompanyId());
+    const cleanRows = dataset.initialized && Array.isArray(dataset.rows) ? normalizeDatasetRows("inventarios", "productos", dataset.rows) : [];
+    localStorage.setItem(rowsStorageKey("inventarios", "productos"), JSON.stringify(cleanRows));
+  } catch (error) {
+    // Se conserva la copia local si falla la red.
+  }
+}
+
+function handlePosQuantityChange(input) {
+  const item = posCart.find((entry) => entry.id === input.dataset.posQty);
+  if (!item) return;
+  const quantity = Math.round(Number(input.value) * 1000) / 1000;
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    posCart = posCart.filter((entry) => entry.id !== item.id);
+  } else {
+    item.quantity = quantity;
   }
   renderPos();
 }
@@ -963,8 +1004,9 @@ async function runWorkflow(index) {
   const type = currentView.workflow.type;
   const sym = activeUser().currencySymbol || "L";
   if (type === "requisition-to-order") {
+    const { documentNumber: orderNumber } = await nextTargetDocument("compras", "ordenes");
     await appendTargetRow("compras", "ordenes", [
-      `OC-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+      orderNumber,
       "Proveedor por asignar",
       row[2],
       row[3],
@@ -973,8 +1015,9 @@ async function runWorkflow(index) {
     ]);
     navigate("compras", "ordenes");
   } else if (type === "order-to-receipt") {
+    const { documentNumber: receiptNumber } = await nextTargetDocument("compras", "recepciones");
     await appendTargetRow("compras", "recepciones", [
-      `REC-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+      receiptNumber,
       row[0],
       row[1],
       "LOT-PENDIENTE",
@@ -1098,19 +1141,25 @@ function initializePage() {
   if (currentView.type === "help") return renderGuides();
   if (currentView.type === "pos") {
     renderPos();
-    window.gestionUserDb
-      .getDataset("inventarios", "productos", activeCompanyId())
-      .then((dataset) => {
-        const cleanRows = dataset.initialized && Array.isArray(dataset.rows)
-          ? normalizeDatasetRows("inventarios", "productos", dataset.rows)
-          : [];
-        localStorage.setItem(rowsStorageKey("inventarios", "productos"), JSON.stringify(cleanRows));
-        renderPos();
-      })
-      .catch(() => {});
+    view.addEventListener("change", (event) => {
+      const qtyInput = event.target.closest("[data-pos-qty]");
+      if (qtyInput) handlePosQuantityChange(qtyInput);
+    });
+    Promise.all([
+      refreshPosInventory(),
+      window.gestionUserDb
+        .getDataset("ventas", "clientes", activeCompanyId())
+        .then((dataset) => {
+          const cleanRows = dataset.initialized && Array.isArray(dataset.rows) ? dataset.rows : [];
+          localStorage.setItem(rowsStorageKey("ventas", "clientes"), JSON.stringify(cleanRows));
+        })
+        .catch(() => {}),
+    ]).then(() => renderPos());
     return;
   }
   if (currentView.type === "accounting-hub") return renderAccountingHub();
+  if (currentView.type === "sales-notes") return window.SalesNotesUI.renderSalesNotesView();
+  if (currentView.type === "inventory-comparison") return window.InventoryComparisonUI.renderInventoryComparisonView();
 
   toolbar.hidden = false;
   searchInput.placeholder = localizeBusinessText(currentView.search || "Buscar...");
@@ -1144,6 +1193,8 @@ view.addEventListener("click", async (event) => {
     }
   }
   if (button.dataset.action === "delete") {
+    const label = rows[index]?.[currentView.autoNumber?.index ?? 0] || rows[index]?.[1] || "este registro";
+    if (!window.confirm(`¿Eliminar ${label}? Esta accion no se puede deshacer.`)) return;
     button.disabled = true;
     rows.splice(index, 1);
     refreshDataView();

@@ -2,6 +2,10 @@
 
 Sistema web multiempresa para Vicmar, Grupo Cirsa y Telas Olímpica. El backend Node.js sirve el frontend y guarda autenticación, empleados, operaciones y reportes en **Supabase PostgreSQL**.
 
+> 🚀 **Publicar, instalar y actualizar**: sigue [`DESPLIEGUE.md`](DESPLIEGUE.md) (página web con Render + Supabase, o instalación en una PC con doble clic).
+>
+> 📝 **Novedades y correcciones de la versión 1.2**: [`CAMBIOS.md`](CAMBIOS.md).
+>
 > 🛡️ **Documentación de Seguridad**: Consulta [`SECURITY_ARCHITECTURE.md`](SECURITY_ARCHITECTURE.md) para revisar el detalle técnico de los **20 puntos de Hardening DevSecOps** implementados en el proyecto.
 
 ## Requisitos
@@ -37,7 +41,9 @@ El script crea tablas, restricciones, índices, políticas RLS y las tres empres
 2. Selecciona formato **URI** y copia la cadena.
 3. Sustituye el marcador de contraseña por la contraseña de PostgreSQL.
 
-Para desarrollo local o un servidor con IPv6 se puede usar la conexión directa (puerto `5432`). Si la red solo soporta IPv4 o el despliegue es serverless, usa **Transaction pooler** (normalmente puerto `6543`). En el pooler el usuario suele incluir la referencia del proyecto, por ejemplo `postgres.PROJECT_REF`.
+Usa la cadena del **Session pooler** (botón **Connect** en Supabase, puerto `5432` en el host `*.pooler.supabase.com`): funciona en redes solo IPv4 como Render y la mayoría de oficinas. En el pooler el usuario incluye la referencia del proyecto, por ejemplo `postgres.PROJECT_REF`.
+
+> El rol `app_backend_user` que crea `schema.sql` es `NOLOGIN` (no puede iniciar sesión). Conéctate con el usuario `postgres.PROJECT_REF` que muestra Supabase.
 
 Si la contraseña contiene `@`, `:`, `/`, `#`, `%` u otros caracteres reservados, codifícala para URL. Por ejemplo, en Node:
 
@@ -56,7 +62,7 @@ cp SRC/Backend/.env.example SRC/Backend/.env
 Edita `SRC/Backend/.env` configurando `SUPABASE_DB_URL`, `DATA_ENCRYPTION_KEY` (32 bytes hex para AES-256-GCM) y `PASSWORD_PEPPER`:
 
 ```dotenv
-SUPABASE_DB_URL=postgresql://app_backend_user.PROJECT_REF:CONTRASENA_CODIFICADA@aws-0-REGION.pooler.supabase.com:6543/postgres
+SUPABASE_DB_URL=postgresql://postgres.PROJECT_REF:CONTRASENA_CODIFICADA@aws-0-REGION.pooler.supabase.com:5432/postgres
 DB_SSL=true
 DB_POOL_MAX=10
 DB_CONNECTION_TIMEOUT_MS=15000
@@ -79,6 +85,9 @@ BOOTSTRAP_ADMIN_PASSWORD=una-clave-segura-123
 La contraseña debe tener de 12 a 72 caracteres, al menos una letra y un número. Arranca una vez, verifica la cuenta y retira las variables `BOOTSTRAP_ADMIN_*` del entorno.
 
 ### 5. Instalar, probar y arrancar
+
+Atajo: en Windows haz doble clic en `INICIAR-WINDOWS.bat`; en Mac/Linux ejecuta `./iniciar.sh`.
+Para probar sin Supabase usa `SUPABASE_DB_URL=local` (base de datos en memoria que se borra al cerrar).
 
 ```bash
 cd SRC/Backend
