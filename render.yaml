@@ -1,0 +1,40 @@
+# Blueprint de Render: publica el sistema como pagina web con HTTPS.
+# En Render: New > Blueprint > selecciona este repositorio. Cada "push" a la rama
+# principal vuelve a publicar automaticamente (asi llegan las actualizaciones).
+services:
+  - type: web
+    name: gestion-empresarial
+    runtime: node
+    plan: starter
+    region: ohio
+    rootDir: SRC/Backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_SSL
+        value: "true"
+      # Cadena de conexion de Supabase (Session pooler). Se captura en el panel de Render.
+      - key: SUPABASE_DB_URL
+        sync: false
+      # URL publica final, ej. https://gestion-empresarial.onrender.com (para enlaces de recuperacion).
+      - key: APP_ORIGIN
+        sync: false
+      # Secretos generados una sola vez por Render. NO se deben cambiar despues:
+      # si cambian, los datos cifrados y las contrasenas dejan de funcionar.
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: DATA_HMAC_KEY
+        generateValue: true
+      - key: PASSWORD_PEPPER
+        generateValue: true
+      # Solo para el primer arranque (crear el administrador). Borrarlas despues.
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_USERNAME
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false

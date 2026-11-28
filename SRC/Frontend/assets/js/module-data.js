@@ -211,8 +211,13 @@ window.TEXTILES_MODULES = {
       },
       pos: {
         label: "Punto de Venta",
-        description: "Venta directa en mostrador conectada al catalogo de productos de inventario.",
+        description: "Venta directa en mostrador: descuenta inventario, registra Kardex y emite la nota y la factura.",
         type: "pos",
+      },
+      notas: {
+        label: "Notas de Venta",
+        description: "Consulta, reimprime y corrige notas del Punto de Venta. Cada correccion queda registrada con motivo, usuario y version anterior.",
+        type: "sales-notes",
       },
     },
   },
@@ -278,6 +283,11 @@ window.TEXTILES_MODULES = {
         ],
         autoNumber: { index: 0, prefix: "ALM", digits: 2 },
       },
+      comparativo: {
+        label: "Comparativo",
+        description: "Compara existencias y valor del inventario por dia, semana o mes, y lo vendido en cada periodo.",
+        type: "inventory-comparison",
+      },
       kardex: {
         label: "Kardex",
         description: "Bitacora de entradas, salidas y ajustes de inventario de telas.",
@@ -290,7 +300,7 @@ window.TEXTILES_MODULES = {
           ["Fecha", "date", ""],
           ["Producto", "text", "Codigo o nombre de tela"],
           ["Documento", "text", "Ej. ING-2026-0001"],
-          ["Movimiento", "select", ["Entrada por compra", "Salida por venta", "Ajuste de inventario"]],
+          ["Movimiento", "select", ["Entrada por compra", "Salida por venta", "Ajuste de inventario", "Ajuste por correccion de nota", "Devolucion por cancelacion de nota"]],
           ["Entrada", "text", "Ej. 100 m o -"],
           ["Salida", "text", "Ej. 20 m o -"],
           ["Saldo", "text", "Ej. 80 m"],
@@ -434,4 +444,6 @@ window.TEXTILES_GUIDES = [
   ["4. Registrar proveedores y ordenes", "Da de alta proveedores y emite ordenes de compra.", "Compras -> Ordenes", "compras", "ordenes"],
   ["5. Emitir ventas o usar Punto de Venta", "Registra clientes, pedidos, facturas o cobro en mostrador.", "Ventas -> Punto de Venta", "ventas", "pos"],
   ["6. Controlar movimientos y reportes", "Registra asientos contables y descarga reportes CSV.", "Contabilidad -> Movimientos", "contabilidad", "movimientos"],
+  ["7. Corregir o cancelar una nota de venta", "Si el cajero se equivoco, corrige cantidades, precios o cliente. El inventario se ajusta solo y queda el historial.", "Ventas -> Notas de Venta", "ventas", "notas"],
+  ["8. Comparar el inventario por semana o mes", "Elige dia, semana o mes y el rango de fechas para ver como cambiaron existencias, valor y ventas.", "Inventarios -> Comparativo", "inventarios", "comparativo"],
 ];

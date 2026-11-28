@@ -15,6 +15,7 @@ const MODULE_DEFINITIONS = [
       { key: "kardex", label: "Kardex" },
       { key: "almacenes", label: "Almacenes" },
       { key: "lotes", label: "Lotes y Series" },
+      { key: "comparativo", label: "Comparativo de Inventario" },
     ],
   },
   {
@@ -38,6 +39,7 @@ const MODULE_DEFINITIONS = [
       { key: "facturas", label: "Facturas" },
       { key: "cobranza", label: "Cobranza" },
       { key: "pos", label: "Punto de Venta (POS)" },
+      { key: "notas", label: "Notas de Venta (correcciones)" },
     ],
   },
   {

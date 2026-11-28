@@ -66,7 +66,9 @@ async function requestJson(path, options = {}) {
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch (error) {
-    throw new Error("No se pudo conectar con el servidor. Verifica que el backend este activo.");
+    const networkError = new Error("Sin conexion con el servidor. Revisa tu internet.");
+    networkError.isNetworkError = true;
+    throw networkError;
   }
   const responseType = response.headers.get("content-type") || "";
   const data = responseType.includes("application/json") ? await response.json().catch(() => ({})) : {};
@@ -75,7 +77,11 @@ async function requestJson(path, options = {}) {
     if (!responseType.includes("application/json")) {
       throw new Error("El backend no respondio correctamente. Abre la aplicacion desde http://localhost:3000 y verifica que npm start este activo.");
     }
-    throw new Error(data.message || `No se pudo completar la solicitud (HTTP ${response.status}).`);
+    const httpError = new Error(data.message || `No se pudo completar la solicitud (HTTP ${response.status}).`);
+    httpError.status = response.status;
+    // 502/503/504: el servidor no esta disponible en este momento (se trata como falta de conexion).
+    if (response.status >= 502 && response.status <= 504) httpError.isNetworkError = true;
+    throw httpError;
   }
   return data;
 }
@@ -150,6 +156,8 @@ async function validateSession() {
     sessionStorage.setItem(GESTION_SESSION_KEY, JSON.stringify(merged));
     return merged;
   } catch (error) {
+    // Sin internet se conserva la sesion para poder seguir trabajando; se valida al reconectar.
+    if (error.isNetworkError) return getCurrentUser();
     clearSession();
     return null;
   }
@@ -257,6 +265,11 @@ async function saveDataset(moduleKey, viewKey, rows, companyId) {
   return requestJson("/records", { method: "PUT", body: { moduleKey, viewKey, rows, companyId: targetCompanyId } });
 }
 
+async function applyDatasetOps(moduleKey, viewKey, ops, companyId) {
+  const targetCompanyId = companyId || getCurrentUser()?.companyId;
+  return requestJson("/records/ops", { method: "POST", body: { moduleKey, viewKey, ops, companyId: targetCompanyId } });
+}
+
 async function getAccountingReport(type, period, companyId) {
   const targetCompanyId = companyId || getCurrentUser()?.companyId;
   const query = new URLSearchParams({ type, period });
@@ -265,7 +278,62 @@ async function getAccountingReport(type, period, companyId) {
   return data.report;
 }
 
+function companyQuery(params = {}, companyId) {
+  const query = new URLSearchParams();
+  const targetCompanyId = companyId || getCurrentUser()?.companyId;
+  if (targetCompanyId) query.set("companyId", targetCompanyId);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.set(key, value);
+  });
+  return query;
+}
+
+async function getInventoryComparison(filters = {}, companyId) {
+  return requestJson(`/inventory/comparison?${companyQuery(filters, companyId)}`);
+}
+
+async function listSalesNotes(filters = {}, companyId) {
+  const data = await requestJson(`/sales-notes?${companyQuery(filters, companyId)}`);
+  return data.notes || [];
+}
+
+async function getSalesNote(id, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}?${companyQuery({}, companyId)}`);
+  return data.note;
+}
+
+async function createSalesNote(payload, companyId) {
+  const data = await requestJson("/sales-notes", {
+    method: "POST",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
+async function correctSalesNote(id, payload, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}/correct`, {
+    method: "POST",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
+async function cancelSalesNote(id, reason, companyId) {
+  const data = await requestJson(`/sales-notes/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    body: { reason, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.note;
+}
+
 window.gestionUserDb = {
+  applyDatasetOps,
+  cancelSalesNote,
+  correctSalesNote,
+  createSalesNote,
+  getInventoryComparison,
+  getSalesNote,
+  listSalesNotes,
   approveRegistration,
   createEmployee,
   createUser,

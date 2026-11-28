@@ -85,7 +85,9 @@ async function run(client, sql, values = []) {
     statement = statement
       .replace(/decimal\(\d+,\s*\d+\)/gi, "numeric")
       .replace(/\s+AFTER\s+\w+/gi, "")
-      .replace(/FOR\s+UPDATE/gi, "");
+      .replace(/FOR\s+UPDATE/gi, "")
+      // pg-mem no compara timestamptz (NOW()) contra columnas TIMESTAMP: se usa la hora local equivalente.
+      .replace(/\bNOW\(\)/gi, "LOCALTIMESTAMP");
   }
   const isInsert = /^\s*INSERT\s+INTO\b/i.test(statement);
   if (isInsert && !/\bRETURNING\b/i.test(statement)) statement += " RETURNING id";

@@ -482,3 +482,127 @@ CREATE POLICY rls_security_audit_logs_isolation ON security_audit_logs
         OR current_setting('app.backend_service', true) = 'true'
         OR current_setting('app.is_global_admin', true) = 'true'
     );
+
+-- ==============================================================================
+-- v1.2: Notas de venta corregibles y comparativo de inventario
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS sales_notes (
+    id BIGSERIAL PRIMARY KEY,
+    company_id INT NOT NULL,
+    folio VARCHAR(30) NOT NULL,
+    invoice_number VARCHAR(30) NOT NULL DEFAULT '',
+    note_date VARCHAR(10) NOT NULL,
+    client VARCHAR(200) NOT NULL,
+    payment_method VARCHAR(40) NOT NULL,
+    items_json TEXT NOT NULL,
+    subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+    tax_name VARCHAR(30) NOT NULL DEFAULT '',
+    tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+    tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+    total DECIMAL(18,2) NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'Vigente',
+    version INT NOT NULL DEFAULT 1,
+    created_by INT NOT NULL,
+    created_by_name VARCHAR(80) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_sales_note_folio UNIQUE (company_id, folio)
+);
+
+CREATE TABLE IF NOT EXISTS sales_note_revisions (
+    id BIGSERIAL PRIMARY KEY,
+    note_id BIGINT NOT NULL,
+    company_id INT NOT NULL,
+    version INT NOT NULL,
+    action VARCHAR(20) NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    previous_json TEXT NOT NULL,
+    new_json TEXT NOT NULL,
+    user_id INT NOT NULL,
+    username VARCHAR(80) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS inventory_snapshots (
+    id BIGSERIAL PRIMARY KEY,
+    company_id INT NOT NULL,
+    snapshot_date VARCHAR(10) NOT NULL,
+    product_code VARCHAR(60) NOT NULL,
+    product_name VARCHAR(200) NOT NULL,
+    category VARCHAR(120) NOT NULL DEFAULT '',
+    unit VARCHAR(40) NOT NULL DEFAULT '',
+    quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
+    unit_price DECIMAL(18,2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_notes_company_date ON sales_notes (company_id, note_date);
+CREATE INDEX IF NOT EXISTS idx_sales_note_revisions_note ON sales_note_revisions (note_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_company_date ON inventory_snapshots (company_id, snapshot_date);
+
+ALTER TABLE sales_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales_notes FORCE ROW LEVEL SECURITY;
+ALTER TABLE sales_note_revisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales_note_revisions FORCE ROW LEVEL SECURITY;
+ALTER TABLE inventory_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inventory_snapshots FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS rls_sales_notes_isolation ON sales_notes;
+CREATE POLICY rls_sales_notes_isolation ON sales_notes
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+
+DROP POLICY IF EXISTS rls_sales_note_revisions_isolation ON sales_note_revisions;
+CREATE POLICY rls_sales_note_revisions_isolation ON sales_note_revisions
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+
+DROP POLICY IF EXISTS rls_inventory_snapshots_isolation ON inventory_snapshots;
+CREATE POLICY rls_inventory_snapshots_isolation ON inventory_snapshots
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON sales_notes, sales_note_revisions, inventory_snapshots TO app_backend_user;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_backend_user;
+
+-- ==============================================================================
+-- v1.4: Trabajo sin internet (sincronizacion idempotente)
+-- ==============================================================================
+ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS client_ref VARCHAR(64);
+ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS offline_ref VARCHAR(40);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_notes_client_ref ON sales_notes (company_id, client_ref) WHERE client_ref IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS sync_applied_ops (
+    company_id INT NOT NULL,
+    op_id VARCHAR(64) NOT NULL,
+    applied_by INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, op_id)
+);
+ALTER TABLE sync_applied_ops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sync_applied_ops FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_sync_applied_ops_isolation ON sync_applied_ops;
+CREATE POLICY rls_sync_applied_ops_isolation ON sync_applied_ops
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+GRANT SELECT, INSERT, UPDATE, DELETE ON sync_applied_ops TO app_backend_user;

@@ -1,0 +1,25 @@
+{
+  "name": "Gestion Empresarial",
+  "short_name": "Gestion ERP",
+  "description": "Sistema de gestion empresarial textil: inventarios, ventas, compras y contabilidad.",
+  "lang": "es",
+  "id": "/",
+  "start_url": "/dashboard.html?app=1",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#f8f8f7",
+  "theme_color": "#4a6fa5",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/assets/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Punto de Venta", "url": "/modulo.html?modulo=ventas&vista=pos", "icons": [{ "src": "/assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Notas de Venta", "url": "/modulo.html?modulo=ventas&vista=notas", "icons": [{ "src": "/assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Comparativo de Inventario", "url": "/modulo.html?modulo=inventarios&vista=comparativo", "icons": [{ "src": "/assets/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

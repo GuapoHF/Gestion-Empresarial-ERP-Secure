@@ -17,9 +17,10 @@ function describeAuditEvent(log) {
     case "LOGIN_FAILED":
       return [`Intento fallido de inicio de sesion (${details.reason || "credenciales"})`, "Seguridad"];
     case "REGISTRATION_REQUESTED":
-      return [`Solicitud de acceso enviada (${details.requestedRole || "Operacion"})`, "Registro"];
+    case "USER_REGISTERED":
+      return [`Solicitud de acceso enviada (${details.requestedRole || details.role || "Operacion"})`, "Registro"];
     case "REGISTRATION_APPROVED":
-      return [`Cuenta aprobada con rol ${details.assignedRole || "Operativo"}`, "Administrador"];
+      return [`Cuenta aprobada con rol ${details.assignedRole || details.role || "Operativo"}`, "Administrador"];
     case "REGISTRATION_REJECTED":
       return ["Solicitud de cuenta rechazada", "Administrador"];
     case "EMPLOYEE_CREATED":
@@ -33,6 +34,16 @@ function describeAuditEvent(log) {
         `Actualizacion de registros en ${details.moduleKey || "modulo"} / ${details.viewKey || "vista"} (${details.totalRows ?? 0} filas)`,
         (details.moduleKey || "Operacion").toUpperCase(),
       ];
+    case "SALES_NOTE_CREATED":
+      return [`Venta de mostrador ${details.folio || ""} registrada`, "VENTAS / POS"];
+    case "SALES_NOTE_CORRECTED":
+      return [`Nota ${details.folio || ""} corregida: ${details.reason || "sin motivo"}`, "VENTAS / NOTAS"];
+    case "SALES_NOTE_CANCELLED":
+      return [`Nota ${details.folio || ""} cancelada: ${details.reason || "sin motivo"}`, "VENTAS / NOTAS"];
+    case "AUTH_LOGIN_SUCCESS":
+      return ["Inicio de sesion", "Seguridad"];
+    case "AUTH_LOGIN_FAILED":
+      return [`Intento de inicio de sesion fallido (${details.username || ""})`, "Seguridad"];
     case "PASSWORD_RECOVERY_REQUESTED":
       return ["Solicitud de recuperacion de contrasena", "Seguridad"];
     case "PASSWORD_RESET_COMPLETED":

@@ -7,7 +7,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./assets/css/styles.css?v=8" />
+    <link rel="stylesheet" href="./assets/css/styles.css?v=11" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#4a6fa5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Gestion ERP" />
+    <link rel="icon" href="/assets/app/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/assets/app/apple-touch-icon.png" />
   </head>
   <body data-admin-only="true">
     <main class="app-layout">
@@ -21,6 +27,8 @@
           <a href="./modulo.html?modulo=ventas"><img src="./assets/icons/ventas.svg" alt="" />Facturacion / Ventas</a>
           <a href="./modulo.html?modulo=inventarios"><img src="./assets/icons/inventarios.svg" alt="" />Inventarios</a>
           <a href="./modulo.html?modulo=contabilidad"><img src="./assets/icons/contabilidad.svg" alt="" />Contabilidad</a>
+          <a href="./modulo.html?modulo=costos" data-module="costos"><img src="./assets/icons/costos.svg" alt="" />Costos</a>
+          <a href="./modulo.html?modulo=reportes" data-module="reportes"><img src="./assets/icons/reportes.svg" alt="" />Reportes</a>
         </nav>
         <div class="user-box">
           <div class="avatar">--</div>
@@ -80,7 +88,9 @@
       </section>
     </main>
     <script src="./assets/js/user-db.js"></script>
+    <script src="./assets/js/offline-sync.js"></script>
     <script src="./assets/js/session.js"></script>
     <script src="./assets/js/bitacora.js"></script>
+    <script src="./assets/js/pwa.js"></script>
   </body>
 </html>

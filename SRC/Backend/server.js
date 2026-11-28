@@ -16,14 +16,17 @@ const {
   revokeSession,
   sendPasswordRecovery,
 } = require("./config/db");
-const { ensureRecordsTable, getDataset, saveDataset } = require("./modules/records");
+const { applyDatasetOps, ensureRecordsTable, getDataset, saveDataset } = require("./modules/records");
 const { ensureAccountingTables, getAccountingReport } = require("./modules/accounting");
+const { ensureInventoryTables, getInventoryComparison } = require("./modules/inventory");
+const { cancelSalesNote, correctSalesNote, createSalesNote, ensureSalesNotesTables, getSalesNote, listSalesNotes } = require("./modules/sales-notes");
 const { createEmployee, deleteEmployee, ensureEmployeesTable, getEmployee, listEmployees, updateEmployee } = require("./modules/employees");
 const { assertAllowedFields } = require("./config/validator");
 const { stripBotFields, verifyBotProtection } = require("./config/security");
 const { validateAndPrepareUpload } = require("./config/file-security");
 const { listAuditLogs } = require("./config/audit");
 
+const APP_VERSION = require("./package.json").version;
 const env = getEnvConfig();
 const PORT = env.PORT;
 const frontendPath = path.resolve(__dirname, "..", "Frontend");
@@ -50,6 +53,8 @@ const contentTypes = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".csv": "text/csv; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".ico": "image/x-icon",
 };
 
 function isEncryptedRequest(request) {
@@ -265,7 +270,7 @@ async function handleApi(request, response, requestUrl) {
   }
 
   if (route === "/api/health" && request.method === "GET") {
-    sendJson(response, 200, { ok: true, service: "Gestion Empresarial", date: new Date().toISOString() }, request);
+    sendJson(response, 200, { ok: true, service: "Gestion Empresarial", version: APP_VERSION, date: new Date().toISOString() }, request);
     return true;
   }
   if (route === "/api/config/public" && request.method === "GET") {
@@ -422,7 +427,40 @@ async function handleApi(request, response, requestUrl) {
     return true;
   }
   if (route === "/api/records" && request.method === "PUT") {
-    sendJson(response, 200, await saveDataset(sessionUser, await parseJsonBody(request, 1024 * 1024)), request);
+    sendJson(response, 200, await saveDataset(sessionUser, await parseJsonBody(request, 16 * 1024 * 1024)), request);
+    return true;
+  }
+  if (route === "/api/inventory/comparison" && request.method === "GET") {
+    sendJson(response, 200, await getInventoryComparison(sessionUser, Object.fromEntries(requestUrl.searchParams)), request);
+    return true;
+  }
+  if (route === "/api/sales-notes" && request.method === "GET") {
+    sendJson(response, 200, await listSalesNotes(sessionUser, Object.fromEntries(requestUrl.searchParams)), request);
+    return true;
+  }
+  if (route === "/api/sales-notes" && request.method === "POST") {
+    enforceRateLimit(request, `sales-notes-${sessionUser.id}`, 120, 60 * 1000);
+    const note = await createSalesNote(sessionUser, await parseJsonBody(request), clientIp);
+    sendJson(response, 201, { note, message: `Nota ${note.folio} registrada.` }, request);
+    return true;
+  }
+  const salesNoteMatch = route.match(/^\/api\/sales-notes\/(\d+)(?:\/(correct|cancel))?$/);
+  if (salesNoteMatch && !salesNoteMatch[2] && request.method === "GET") {
+    sendJson(response, 200, { note: await getSalesNote(sessionUser, salesNoteMatch[1], requestUrl.searchParams.get("companyId") || undefined) }, request);
+    return true;
+  }
+  if (salesNoteMatch && salesNoteMatch[2] === "correct" && request.method === "POST") {
+    const note = await correctSalesNote(sessionUser, salesNoteMatch[1], await parseJsonBody(request), clientIp);
+    sendJson(response, 200, { note, message: `Nota ${note.folio} corregida (version ${note.version}).` }, request);
+    return true;
+  }
+  if (salesNoteMatch && salesNoteMatch[2] === "cancel" && request.method === "POST") {
+    const note = await cancelSalesNote(sessionUser, salesNoteMatch[1], await parseJsonBody(request), clientIp);
+    sendJson(response, 200, { note, message: `Nota ${note.folio} cancelada.` }, request);
+    return true;
+  }
+  if (route === "/api/records/ops" && request.method === "POST") {
+    sendJson(response, 200, await applyDatasetOps(sessionUser, await parseJsonBody(request, 2 * 1024 * 1024)), request);
     return true;
   }
   if (route === "/api/accounting/reports" && request.method === "GET") {
@@ -489,6 +527,8 @@ async function start() {
   await ensureRecordsTable();
   await ensureAccountingTables();
   await ensureEmployeesTable();
+  await ensureSalesNotesTables();
+  await ensureInventoryTables();
   const server = http.createServer(handleRequest);
   server.listen(PORT, () => {
     console.log(`Servidor iniciado en http://localhost:${PORT}`);
