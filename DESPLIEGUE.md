@@ -5,15 +5,22 @@ El sistema tiene dos partes:
 - **Base de datos** en Supabase (en internet). Ahí viven todos los datos.
 - **Aplicación** (Node.js). Sirve las pantallas y se conecta a la base de datos.
 
-Como lo van a usar personas en otro país, la opción recomendada es la **A: publicarlo como página web**.
-Todos entran con un enlace (`https://...`) desde cualquier computadora o celular, sin instalar nada,
-y cuando subes una actualización les llega a todos al mismo tiempo.
+## Resumen: cómo queda
 
-| | A. Página web (recomendada) | B. Instalado en una PC |
+1. **Tú (una sola vez, ~15 minutos):** creas la base de datos en Supabase y publicas el sistema en Render
+   (pasos 1 y 2). Obtienes un enlace como `https://gestion-empresarial.onrender.com`.
+2. **Cada usuario (1 minuto):** abre el enlace y pulsa **Instalar app** (paso 3). Queda un ícono en su
+   escritorio o celular y se abre en su propia ventana, como cualquier programa.
+3. **Actualizaciones:** cuando subes un cambio a GitHub, la app de todos se actualiza sola. Nadie tiene que
+   descargar ni reinstalar nada.
+
+Todos ven los mismos datos al mismo tiempo, estén en el país que estén.
+
+| | App instalable (recomendada) | Instalado en una PC (paso 4) |
 |---|---|---|
-| Quién puede entrar | Cualquiera con el enlace y su usuario | Solo quien esté en esa PC (o en su misma red) |
-| Instalar en cada equipo | No | Sí (Node.js + archivos) |
-| Actualizaciones | Automáticas al subir a GitHub | Hay que copiar los archivos nuevos en cada PC |
+| Quién puede entrar | Cualquier persona con usuario aprobado, desde PC o celular | Solo esa PC (o su misma red) |
+| Instalar en cada equipo | Un clic en "Instalar app" | Node.js + archivos |
+| Actualizaciones | Automáticas | Copiar archivos nuevos en cada PC |
 | Costo aproximado | Render Starter ~7 USD/mes + Supabase (gratis o Pro ~25 USD/mes) | Solo Supabase |
 
 > Revisa los precios actuales en render.com/pricing y supabase.com/pricing; pueden cambiar.
@@ -43,7 +50,7 @@ y cuando subes una actualización les llega a todos al mismo tiempo.
 
 ---
 
-## 2. Opción A — Publicarlo como página web (Render)
+## 2. Publicarlo en internet (Render)
 
 ### 2.1 Primera publicación
 
@@ -100,9 +107,36 @@ una semana sin uso; para uso diario de un negocio conviene el plan Pro.
 
 ---
 
-## 3. Opción B — Instalarlo en una PC (descargar y ejecutar)
+## 3. Instalar la app (lo que hace cada usuario)
 
-Sirve para probar, para una demostración o para una sola sucursal.
+Envíales el enlace y estas instrucciones:
+
+**Computadora (Windows o Mac) con Chrome o Edge**
+1. Abre el enlace.
+2. Pulsa el botón azul **Instalar app** (en la pantalla de inicio de sesión o arriba a la derecha),
+   o el ícono de instalar que aparece en la barra de direcciones.
+3. Confirma **Instalar**. Aparece el ícono "Gestion ERP" en el escritorio y en el menú Inicio.
+
+**Celular Android (Chrome)**
+1. Abre el enlace.
+2. Toca **Instalar app** (o menú ⋮ → **Instalar aplicación**).
+
+**iPhone / iPad (Safari)**
+1. Abre el enlace en **Safari**.
+2. Toca **Compartir** (cuadro con flecha) → **Agregar a pantalla de inicio**.
+
+Después de iniciar sesión, el administrador aprueba la cuenta y asigna permisos (paso 2.2).
+Al hacer clic derecho en el ícono instalado (PC) o mantenerlo presionado (Android) hay accesos directos
+a **Punto de Venta**, **Notas de Venta** y **Comparativo de Inventario**.
+
+> La app necesita internet para trabajar, porque los datos viven en la nube y se comparten entre todos.
+> Si se cae la conexión, muestra un aviso de "Sin conexión" en lugar de una pantalla de error.
+
+---
+
+## 4. Opción alternativa — Instalarlo en una PC (descargar y ejecutar)
+
+Sirve para probar o hacer una demostración en tu propia computadora. Para el uso diario usa la app instalable.
 
 1. Instala **Node.js LTS** desde <https://nodejs.org> (siguiente, siguiente, finalizar).
 2. Descarga el sistema: en GitHub → botón verde **Code → Download ZIP**, y descomprímelo
@@ -138,7 +172,7 @@ Para actualizar una PC: descarga el ZIP nuevo, reemplaza la carpeta **conservand
 
 ---
 
-## 4. Problemas frecuentes
+## 5. Problemas frecuentes
 
 | Mensaje | Solución |
 |---|---|
@@ -147,3 +181,4 @@ Para actualizar una PC: descarga el ZIP nuevo, reemplaza la carpeta **conservand
 | `password authentication failed` | Contraseña incorrecta o con caracteres sin codificar (ver paso 1.4). |
 | La página tarda ~1 minuto en abrir | Estás en el plan gratuito de Render, que se duerme; usa el plan Starter. |
 | Los enlaces de "Olvidé mi contraseña" apuntan a localhost | Configura `APP_ORIGIN` con la dirección pública. |
+| No aparece el botón "Instalar app" | Usa Chrome o Edge (en iPhone, Safari) y entra por `https://`. Si ya está instalada, el botón no se muestra. |

@@ -1,3 +1,13 @@
+# Cambios — versión 1.3.0
+
+## App instalable
+- El sistema ahora se instala como **app** (PWA) desde Chrome, Edge o Safari: botón **Instalar app**,
+  ícono propio en escritorio/celular, ventana propia y accesos directos a Punto de Venta, Notas de Venta y
+  Comparativo.
+- Se actualiza sola cada vez que se publica una versión nueva; nadie tiene que reinstalar.
+- Si no hay internet muestra una pantalla de "Sin conexión" en lugar de un error del navegador.
+- Los datos nunca se guardan en el equipo: siempre se leen y guardan en el servidor.
+
 # Cambios — versión 1.2.0
 
 ## Funciones nuevas

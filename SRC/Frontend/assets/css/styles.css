@@ -4602,3 +4602,79 @@ select[aria-invalid="true"] {
     max-width: 80mm;
   }
 }
+
+/* ---- App instalable (PWA) ---- */
+.install-app-button {
+  align-items: center;
+  background: var(--primary);
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  font: 500 13px/1 Inter, Arial, sans-serif;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.install-app-button img {
+  border-radius: 4px;
+}
+
+.install-app-button:hover {
+  filter: brightness(1.08);
+}
+
+.login-install {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.login-install:empty {
+  display: none;
+}
+
+.install-help {
+  background: #18181b;
+  border-radius: 10px;
+  bottom: 20px;
+  color: #fff;
+  font-size: 13px;
+  left: 50%;
+  line-height: 1.5;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 12px 16px;
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 50;
+}
+
+.offline-page {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+  margin: 0 auto;
+  max-width: 420px;
+  min-height: 100vh;
+  padding: 24px;
+  text-align: center;
+}
+
+.offline-page img {
+  border-radius: 16px;
+}
+
+.offline-page h1 {
+  font-size: 20px;
+  margin: 8px 0 0;
+}
+
+.offline-page p {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
