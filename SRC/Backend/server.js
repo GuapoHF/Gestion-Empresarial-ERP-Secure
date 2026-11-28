@@ -16,7 +16,7 @@ const {
   revokeSession,
   sendPasswordRecovery,
 } = require("./config/db");
-const { ensureRecordsTable, getDataset, saveDataset } = require("./modules/records");
+const { applyDatasetOps, ensureRecordsTable, getDataset, saveDataset } = require("./modules/records");
 const { ensureAccountingTables, getAccountingReport } = require("./modules/accounting");
 const { ensureInventoryTables, getInventoryComparison } = require("./modules/inventory");
 const { cancelSalesNote, correctSalesNote, createSalesNote, ensureSalesNotesTables, getSalesNote, listSalesNotes } = require("./modules/sales-notes");
@@ -457,6 +457,10 @@ async function handleApi(request, response, requestUrl) {
   if (salesNoteMatch && salesNoteMatch[2] === "cancel" && request.method === "POST") {
     const note = await cancelSalesNote(sessionUser, salesNoteMatch[1], await parseJsonBody(request), clientIp);
     sendJson(response, 200, { note, message: `Nota ${note.folio} cancelada.` }, request);
+    return true;
+  }
+  if (route === "/api/records/ops" && request.method === "POST") {
+    sendJson(response, 200, await applyDatasetOps(sessionUser, await parseJsonBody(request, 2 * 1024 * 1024)), request);
     return true;
   }
   if (route === "/api/accounting/reports" && request.method === "GET") {

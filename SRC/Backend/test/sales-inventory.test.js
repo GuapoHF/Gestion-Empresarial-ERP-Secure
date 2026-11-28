@@ -130,3 +130,69 @@ test("Un usuario de solo consulta no puede sobrescribir datos", async () => {
     /solo permite consultar/i
   );
 });
+
+const { applyDatasetOps } = require("../modules/records");
+
+test("Sin internet: los cambios por operacion no pisan a otros usuarios y no se duplican al reintentar", async () => {
+  await saveDataset(admin, {
+    moduleKey: "ventas",
+    viewKey: "clientes",
+    companyId: 1,
+    rows: [["CLI-001", "Taller Uno", "0801", "Ana", "L 1000", "L 0", "Activo"]],
+  });
+  const first = await getDataset(admin, { module: "ventas", view: "clientes", companyId: 1 });
+  const serialUno = first.rows[0].at(-1);
+
+  // Otro usuario agrega un cliente mientras este equipo estaba sin internet.
+  await applyDatasetOps(admin, {
+    moduleKey: "ventas", viewKey: "clientes", companyId: 1,
+    ops: [{ id: "op-otro-usuario-1", type: "add", row: ["CLI-002", "Taller Dos", "0802", "Luis", "L 500", "L 0", "Activo"] }],
+  });
+
+  // Llega la bandeja del equipo que estuvo sin internet: edita CLI-001 y agrega CLI-003.
+  const offlineOps = [
+    { id: "op-offline-edit-1", type: "update", target: serialUno, row: ["CLI-001", "Taller Uno SA", "0801", "Ana", "L 2000", "L 0", "Activo"] },
+    { id: "op-offline-add-01", type: "add", row: ["CLI-003", "Taller Tres", "0803", "Eva", "L 0", "L 0", "Activo", "PEND-abc12345"] },
+  ];
+  const synced = await applyDatasetOps(admin, { moduleKey: "ventas", viewKey: "clientes", companyId: 1, ops: offlineOps });
+  assert.equal(synced.rows.length, 3, "Debe conservar el cliente agregado por el otro usuario");
+  assert.match(synced.results[1].serial, /^SER-/);
+  assert.equal(synced.rows.find((row) => row[0] === "CLI-001")[1], "Taller Uno SA");
+
+  // Reintento (la respuesta se perdio): no debe duplicar.
+  const retry = await applyDatasetOps(admin, { moduleKey: "ventas", viewKey: "clientes", companyId: 1, ops: offlineOps });
+  assert.equal(retry.rows.length, 3);
+  assert.deepEqual(retry.results.map((r) => r.status), ["duplicate", "duplicate"]);
+});
+
+test("Sin internet: editar un registro que otro usuario ya borro se reporta, no se inventa", async () => {
+  const result = await applyDatasetOps(admin, {
+    moduleKey: "ventas", viewKey: "clientes", companyId: 1,
+    ops: [{ id: "op-missing-row-1", type: "update", target: "SER-VEN-CLI-999999", row: ["X", "Y", "", "", "", "", "Activo"] }],
+  });
+  assert.equal(result.results[0].status, "missing");
+});
+
+test("Sin internet: la operacion respeta permisos por accion", async () => {
+  await assert.rejects(
+    applyDatasetOps(cashier, { moduleKey: "ventas", viewKey: "pos", companyId: 1, ops: [{ id: "op-perm-check-1", type: "delete", target: "SER-VEN-POS-000001" }] }),
+    /no permite eliminar/i
+  );
+});
+
+test("Venta sin internet: se registra una sola vez y con la fecha real de la venta", async () => {
+  const yesterday = new Date(Date.now() - 6 * 3600000 - 86400000).toISOString().slice(0, 10);
+  const payload = {
+    companyId: 1, paymentMethod: "Efectivo", taxRate: 15,
+    items: [{ code: "TELA-00002", quantity: 1 }],
+    clientRef: "venta-offline-0001", offlineDate: yesterday, offlineRef: "OFF-1A2B",
+  };
+  const before = await stock("TELA-00002");
+  const note = await createSalesNote(cashier, payload);
+  const again = await createSalesNote(cashier, payload);
+  assert.equal(again.id, note.id);
+  assert.equal(again.duplicate, true);
+  assert.equal(note.date, yesterday);
+  assert.equal(note.offlineRef, "OFF-1A2B");
+  assert.equal(await stock("TELA-00002"), before - 1, "El inventario solo se descuenta una vez");
+});

@@ -129,8 +129,17 @@ Después de iniciar sesión, el administrador aprueba la cuenta y asigna permiso
 Al hacer clic derecho en el ícono instalado (PC) o mantenerlo presionado (Android) hay accesos directos
 a **Punto de Venta**, **Notas de Venta** y **Comparativo de Inventario**.
 
-> La app necesita internet para trabajar, porque los datos viven en la nube y se comparten entre todos.
-> Si se cae la conexión, muestra un aviso de "Sin conexión" en lugar de una pantalla de error.
+### Si se va el internet
+
+- Se puede **seguir vendiendo** en el Punto de Venta y **capturar o editar** registros. Arriba aparece
+  *Sin internet · N pendientes*.
+- El ticket sale con **folio provisional** (`OFF-...`); al volver el internet recibe su folio definitivo.
+- Cuando vuelve la conexión todo se envía solo. Si alguna vez algo no se puede aplicar, el indicador se
+  pone rojo: al darle clic muestra qué fue.
+- Para que funcione sin internet, la persona debe haber **abierto la app al menos una vez con internet
+  ese día** (ya con sesión iniciada). Iniciar sesión, corregir o cancelar notas y los reportes necesitan
+  conexión.
+- **No borres los datos del navegador ni desinstales la app mientras haya pendientes**, porque se perderían.
 
 ---
 

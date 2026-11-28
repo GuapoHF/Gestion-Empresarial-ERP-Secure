@@ -5,12 +5,14 @@
 const SALES_NOTE_PAYMENTS = ["Efectivo", "Tarjeta", "Transferencia", "Credito autorizado"];
 
 function noteStatusClass(status) {
+  if (status === "Pendiente") return "pending-sync";
   if (status === "Cancelada") return "pending";
   if (status === "Corregida") return "processing";
   return "complete";
 }
 
 function noteStatusLabel(note) {
+  if (note.status === "Pendiente") return "Sin enviar (sin internet)";
   return note.status === "Corregida" ? `Corregida (v${note.version})` : note.status;
 }
 
@@ -54,7 +56,9 @@ function buildTicketHtml(note) {
     )
     .join("");
   const stamp =
-    note.status === "Cancelada"
+    note.status === "Pendiente"
+      ? '<p class="ticket-stamp corrected">VENTA SIN INTERNET · FOLIO PROVISIONAL</p>'
+      : note.status === "Cancelada"
       ? '<p class="ticket-stamp cancelled">NOTA CANCELADA</p>'
       : note.status === "Corregida"
         ? `<p class="ticket-stamp corrected">NOTA CORREGIDA · VERSION ${note.version}</p>`
@@ -66,6 +70,7 @@ function buildTicketHtml(note) {
     ${stamp}
     <dl>
       <div><dt>Nota</dt><dd>${escapeHtml(note.folio)}</dd></div>
+      ${note.offlineRef && note.offlineRef !== note.folio ? `<div><dt>Ref. sin internet</dt><dd>${escapeHtml(note.offlineRef)}</dd></div>` : ""}
       <div><dt>Factura</dt><dd>${escapeHtml(note.invoiceNumber || "-")}</dd></div>
       <div><dt>Fecha</dt><dd>${escapeHtml(isoToDisplay(note.date))}</dd></div>
       <div><dt>Cliente</dt><dd>${escapeHtml(note.client)}</dd></div>
@@ -382,6 +387,15 @@ function renderSalesNotesView() {
     const columns = ["Folio", "Fecha", "Cliente", "Articulos", "Total", "Pago", "Estado", "Acciones"];
     const body = visible
       .map((note) => {
+        if (note.pendingId) {
+          return `<div class="module-table-row"><span><code>${escapeHtml(note.folio)}</code><small class="cell-sub">Folio provisional</small></span><span>${escapeHtml(
+            isoToDisplay(note.date)
+          )}</span><span>${escapeHtml(note.client)}</span><span>${note.items.length}</span><span>${money(note.total)}</span><span>${escapeHtml(
+            note.paymentMethod
+          )}</span><span><b class="status pending-sync">${escapeHtml(noteStatusLabel(note))}</b></span><span class="row-actions notes-actions"><button type="button" class="module-workflow-action" data-note-action="view-pending" data-id="${escapeHtml(
+            note.pendingId
+          )}">Ver / Imprimir</button></span></div>`;
+        }
         const actions = [`<button type="button" class="module-workflow-action" data-note-action="view" data-id="${note.id}">Ver / Imprimir</button>`];
         if (canCorrect && note.status !== "Cancelada") actions.push(`<button type="button" class="module-workflow-action" data-note-action="correct" data-id="${note.id}">Corregir</button>`);
         if (canCancel && note.status !== "Cancelada") actions.push(`<button type="button" class="module-workflow-action danger-link" data-note-action="cancel" data-id="${note.id}">Cancelar</button>`);
@@ -400,13 +414,44 @@ function renderSalesNotesView() {
     }</div>`;
   };
 
+  const pendingNotes = () =>
+    (window.gestionOffline?.pending({ kind: "sale", companyId: activeCompanyId() }) || []).map((item) => ({
+      id: item.id,
+      pendingId: item.id,
+      folio: item.offlineRef,
+      invoiceNumber: "Se asigna al conectarse",
+      date: item.payload.offlineDate,
+      client: item.payload.client,
+      paymentMethod: item.payload.paymentMethod,
+      items: item.summary?.items || [],
+      subtotal: 0,
+      taxName: item.payload.taxName,
+      taxRate: item.payload.taxRate,
+      taxAmount: 0,
+      total: item.summary?.total || 0,
+      status: "Pendiente",
+      version: 1,
+      createdBy: activeUser().username || "",
+    })).map((note) => {
+      note.subtotal = Math.round(note.items.reduce((sum, item) => sum + item.subtotal, 0) * 100) / 100;
+      note.taxAmount = Math.round((note.total - note.subtotal) * 100) / 100;
+      return note;
+    });
+
   const load = async () => {
     view.innerHTML = '<p class="module-empty-state">Cargando notas...</p>';
     try {
-      notes = await window.gestionUserDb.listSalesNotes(
-        { from: fromBox.value, to: toBox.value, status: statusBox.value, limit: 1000 },
-        activeCompanyId()
-      );
+      let serverNotes = [];
+      try {
+        serverNotes = await window.gestionUserDb.listSalesNotes(
+          { from: fromBox.value, to: toBox.value, status: statusBox.value, limit: 1000 },
+          activeCompanyId()
+        );
+      } catch (error) {
+        if (!error.isNetworkError) throw error;
+        showToast("Sin internet: solo se muestran las ventas guardadas en este equipo.", true);
+      }
+      notes = [...(statusBox.value && statusBox.value !== "Pendiente" ? [] : pendingNotes()), ...serverNotes];
       drawMetrics();
       drawTable();
     } catch (error) {
@@ -425,6 +470,11 @@ function renderSalesNotesView() {
   view.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-note-action]");
     if (!button) return;
+    if (button.dataset.noteAction === "view-pending") {
+      const pendingNote = notes.find((note) => note.pendingId === button.dataset.id);
+      if (pendingNote) showTicketDialog(pendingNote, { title: "Venta sin enviar" });
+      return;
+    }
     const id = Number(button.dataset.id);
     button.disabled = true;
     try {
@@ -433,7 +483,7 @@ function renderSalesNotesView() {
       if (button.dataset.noteAction === "correct") openCorrectionDialog(note, replaceNote);
       if (button.dataset.noteAction === "cancel") openCancelDialog(note, replaceNote);
     } catch (error) {
-      showToast(error.message, true);
+      showToast(error.isNetworkError ? "Ver el historial, corregir o cancelar una nota requiere internet." : error.message, true);
     } finally {
       button.disabled = false;
     }
@@ -451,6 +501,9 @@ function renderSalesNotesView() {
       }
     })
   );
+  window.gestionOffline?.on((event) => {
+    if (event.type === "sale-synced") load();
+  });
   load();
 }
 

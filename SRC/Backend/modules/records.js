@@ -4,6 +4,7 @@ const { canPerformAction, requireModuleAccess, resolveTenantCompanyId } = requir
 const { logSecurityEvent } = require("../config/audit");
 const {
   assertAllowedFields,
+  httpError,
   parsePagination,
   sanitizeText,
   validateModuleAndView,
@@ -47,6 +48,13 @@ async function ensureRecordsTable() {
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT uq_business_dataset UNIQUE (company_id, module_key, view_key)
+      )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS sync_applied_ops (
+        company_id INT NOT NULL,
+        op_id VARCHAR(64) NOT NULL,
+        applied_by INT NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (company_id, op_id)
       )`);
       await pool.query(`CREATE TABLE IF NOT EXISTS business_serial_sequences (
         company_id INT NOT NULL, module_key VARCHAR(40) NOT NULL, view_key VARCHAR(40) NOT NULL,
@@ -183,6 +191,110 @@ async function saveDataset(user, body = {}) {
   return { saved: true, companyId, rows };
 }
 
+// ---------------------------------------------------------------------------
+// Cambios por operacion (agregar / editar / eliminar una fila).
+// Se usan para guardar desde la pantalla y para sincronizar lo capturado sin internet:
+// - se aplican sobre la version MAS NUEVA del servidor (no se pisan cambios de otros usuarios);
+// - cada operacion trae un id unico: si llega dos veces (reintento) no se duplica.
+// ---------------------------------------------------------------------------
+const MAX_OPS_PER_REQUEST = 200;
+const OP_ACTIONS = { add: 1, update: 2, delete: 3 };
+
+function cleanOpRow(row) {
+  if (!Array.isArray(row) || row.length === 0 || row.length > 30) {
+    throw httpError("Uno de los registros no tiene el formato esperado.");
+  }
+  const values = row.map((value) => sanitizeText(value ?? "", 500));
+  const last = String(values.at(-1) || "");
+  // El navegador puede mandar el marcador local del folio; el servidor asigna el real.
+  if (last === "Asignando..." || last.startsWith("PEND-") || /^SER-/.test(last)) values.pop();
+  return values;
+}
+
+async function applyDatasetOps(user, body = {}) {
+  await ensureRecordsTable();
+  assertAllowedFields(body, ["moduleKey", "viewKey", "companyId", "ops"], "sincronizacion de registros");
+  const { moduleKey, viewKey } = validateModuleAndView(body.moduleKey, body.viewKey);
+  requireModuleAccess(user, moduleKey, viewKey);
+  const companyId = resolveTenantCompanyId(user, body.companyId);
+  await assertActiveCompany(companyId);
+  if (!Array.isArray(body.ops) || body.ops.length === 0 || body.ops.length > MAX_OPS_PER_REQUEST) {
+    throw httpError(`Envia entre 1 y ${MAX_OPS_PER_REQUEST} cambios por solicitud.`);
+  }
+  const ops = body.ops.map((raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw httpError("Uno de los cambios no es valido.");
+    assertAllowedFields(raw, ["id", "type", "target", "row"], "cambio de registro");
+    const id = String(raw.id || "");
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) throw httpError("Uno de los cambios no tiene un identificador valido.");
+    if (!OP_ACTIONS[raw.type]) throw httpError("Tipo de cambio no valido.");
+    if (!canPerformAction(user, moduleKey, viewKey, OP_ACTIONS[raw.type])) {
+      const labels = { add: "registrar", update: "editar", delete: "eliminar" };
+      throw httpError(`Tu perfil no permite ${labels[raw.type]} en esta seccion.`, 403);
+    }
+    const op = { id, type: raw.type };
+    if (raw.type !== "add") {
+      op.serial = sanitizeText(raw.target, 60);
+      if (!/^SER-/.test(op.serial)) throw httpError("El registro a modificar no tiene folio de serie valido.");
+    }
+    if (raw.type !== "delete") op.row = cleanOpRow(raw.row);
+    return op;
+  });
+
+  const connection = await pool.getConnection(user);
+  const results = [];
+  let numbered;
+  try {
+    await connection.beginTransaction();
+    const rows = await readDatasetForUpdate(connection, companyId, moduleKey, viewKey);
+    const added = [];
+    for (const op of ops) {
+      const [already] = await connection.query("SELECT op_id FROM sync_applied_ops WHERE company_id = ? AND op_id = ? LIMIT 1", [companyId, op.id]);
+      if (already.length) {
+        results.push({ id: op.id, status: "duplicate" });
+        continue;
+      }
+      if (op.type === "add") {
+        const newRow = [...op.row];
+        rows.unshift(newRow);
+        added.push({ id: op.id, row: newRow });
+        results.push({ id: op.id, status: "applied" });
+      } else {
+        const index = rows.findIndex((row) => Array.isArray(row) && String(row.at(-1)) === op.serial);
+        if (index < 0) {
+          results.push({ id: op.id, status: op.type === "delete" ? "applied" : "missing", serial: op.serial });
+        } else if (op.type === "update") {
+          rows[index] = [...op.row, op.serial];
+          results.push({ id: op.id, status: "applied", serial: op.serial });
+        } else {
+          rows.splice(index, 1);
+          results.push({ id: op.id, status: "applied", serial: op.serial });
+        }
+      }
+      await connection.query("INSERT INTO sync_applied_ops (company_id, op_id, applied_by) VALUES (?, ?, ?) ON CONFLICT (company_id, op_id) DO NOTHING RETURNING op_id", [companyId, op.id, user.id]);
+    }
+    const positions = added.map((entry) => ({ id: entry.id, index: rows.indexOf(entry.row) }));
+    numbered = await writeDatasetInTransaction(connection, user, companyId, moduleKey, viewKey, rows);
+    for (const { id, index } of positions) {
+      const result = results.find((item) => item.id === id);
+      if (result && index >= 0) result.serial = String(numbered[index].at(-1));
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  await logSecurityEvent({
+    companyId,
+    userId: user.id,
+    action: "DATASET_UPDATED",
+    severity: "INFO",
+    details: { moduleKey, viewKey, totalRows: numbered.length, operations: ops.length, username: user.username },
+  });
+  return { saved: true, companyId, rows: numbered, results };
+}
+
 // Lee un conjunto dentro de una transaccion (bloqueando la fila) para modificarlo en servidor.
 async function readDatasetForUpdate(connection, companyId, moduleKey, viewKey) {
   const [rows] = await connection.query(
@@ -241,6 +353,7 @@ module.exports = {
   MAX_DATASET_ROWS,
   assertActiveCompany,
   ensureRecordsTable,
+  applyDatasetOps,
   getDataset,
   nextSequenceValue,
   onDatasetSaved,

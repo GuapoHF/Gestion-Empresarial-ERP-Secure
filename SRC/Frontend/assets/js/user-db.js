@@ -66,7 +66,9 @@ async function requestJson(path, options = {}) {
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch (error) {
-    throw new Error("No se pudo conectar con el servidor. Verifica que el backend este activo.");
+    const networkError = new Error("Sin conexion con el servidor. Revisa tu internet.");
+    networkError.isNetworkError = true;
+    throw networkError;
   }
   const responseType = response.headers.get("content-type") || "";
   const data = responseType.includes("application/json") ? await response.json().catch(() => ({})) : {};
@@ -75,7 +77,11 @@ async function requestJson(path, options = {}) {
     if (!responseType.includes("application/json")) {
       throw new Error("El backend no respondio correctamente. Abre la aplicacion desde http://localhost:3000 y verifica que npm start este activo.");
     }
-    throw new Error(data.message || `No se pudo completar la solicitud (HTTP ${response.status}).`);
+    const httpError = new Error(data.message || `No se pudo completar la solicitud (HTTP ${response.status}).`);
+    httpError.status = response.status;
+    // 502/503/504: el servidor no esta disponible en este momento (se trata como falta de conexion).
+    if (response.status >= 502 && response.status <= 504) httpError.isNetworkError = true;
+    throw httpError;
   }
   return data;
 }
@@ -150,6 +156,8 @@ async function validateSession() {
     sessionStorage.setItem(GESTION_SESSION_KEY, JSON.stringify(merged));
     return merged;
   } catch (error) {
+    // Sin internet se conserva la sesion para poder seguir trabajando; se valida al reconectar.
+    if (error.isNetworkError) return getCurrentUser();
     clearSession();
     return null;
   }
@@ -257,6 +265,11 @@ async function saveDataset(moduleKey, viewKey, rows, companyId) {
   return requestJson("/records", { method: "PUT", body: { moduleKey, viewKey, rows, companyId: targetCompanyId } });
 }
 
+async function applyDatasetOps(moduleKey, viewKey, ops, companyId) {
+  const targetCompanyId = companyId || getCurrentUser()?.companyId;
+  return requestJson("/records/ops", { method: "POST", body: { moduleKey, viewKey, ops, companyId: targetCompanyId } });
+}
+
 async function getAccountingReport(type, period, companyId) {
   const targetCompanyId = companyId || getCurrentUser()?.companyId;
   const query = new URLSearchParams({ type, period });
@@ -314,6 +327,7 @@ async function cancelSalesNote(id, reason, companyId) {
 }
 
 window.gestionUserDb = {
+  applyDatasetOps,
   cancelSalesNote,
   correctSalesNote,
   createSalesNote,

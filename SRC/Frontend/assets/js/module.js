@@ -148,6 +148,61 @@ function loadRows(moduleKey, viewKey, defaults = []) {
   );
 }
 
+// Guarda un cambio de una fila. Funciona igual con o sin internet: el cambio entra a la bandeja de
+// pendientes del equipo y se envia al servidor en cuanto hay conexion (ver offline-sync.js).
+async function commitRowChange({ type, index, values }) {
+  const offline = window.gestionOffline;
+  const existing = index === null || index === undefined ? null : rows[index];
+  const serial = existing ? String(existing.at(-1) || "") : "";
+  const label = String(values?.[currentView.autoNumber?.index ?? 0] || existing?.[currentView.autoNumber?.index ?? 0] || "");
+  const base = { companyId: activeCompanyId(), moduleKey: currentKey, viewKey: currentViewKey, label };
+
+  if (!offline || (existing && !/^(SER-|PEND-)/.test(serial))) {
+    // Registro antiguo sin folio de serie: se usa el guardado completo de la tabla.
+    if (type === "add") rows.unshift([...values, "Asignando..."]);
+    else if (type === "update") rows[index] = [...values, serial];
+    else rows.splice(index, 1);
+    refreshDataView();
+    await saveRows();
+    return { synced: true };
+  }
+
+  let item = null;
+  if (type === "add") {
+    item = offline.queueDatasetOp({ ...base, type: "add", row: values });
+    rows.unshift([...values, item.tempSerial]);
+  } else if (serial.startsWith("PEND-")) {
+    // Aun no llega al servidor: se ajusta directamente en la bandeja.
+    if (type === "update") {
+      offline.amendPendingAdd(serial, values);
+      rows[index] = [...values, serial];
+    } else {
+      offline.removePendingAdd(serial);
+      rows.splice(index, 1);
+    }
+  } else if (type === "update") {
+    item = offline.queueDatasetOp({ ...base, type: "update", target: serial, row: values });
+    rows[index] = [...values, serial];
+  } else {
+    item = offline.queueDatasetOp({ ...base, type: "delete", target: serial });
+    rows.splice(index, 1);
+  }
+  localStorage.setItem(storageKey, JSON.stringify(rows));
+  refreshDataView();
+  if (!item) {
+    // Cambio sobre una fila que aun no se enviaba: se envia junto con ella.
+    await offline.sync();
+    return { synced: !offline.pending({ kind: "dataset" }).some((entry) => entry.tempSerial === serial) };
+  }
+  await offline.sync();
+  const stillPending = offline.pending({ kind: "dataset" }).some((entry) => entry.id === item.id);
+  return { synced: !stillPending };
+}
+
+function savedMessage(result, onlineText) {
+  return result.synced ? onlineText : "Guardado en este equipo. Se enviara automaticamente cuando vuelva el internet.";
+}
+
 async function saveRows() {
   localStorage.setItem(storageKey, JSON.stringify(rows));
   try {
@@ -164,13 +219,16 @@ async function syncDataset() {
   try {
     const dataset = await window.gestionUserDb.getDataset(currentKey, currentViewKey, activeCompanyId());
     if (dataset.initialized && Array.isArray(dataset.rows)) {
-      rows = rowsWithSerialPlaceholder(normalizeDatasetRows(currentKey, currentViewKey, dataset.rows));
+      const withPending = window.gestionOffline
+        ? window.gestionOffline.overlayPending(dataset.rows, activeCompanyId(), currentKey, currentViewKey)
+        : dataset.rows;
+      rows = rowsWithSerialPlaceholder(normalizeDatasetRows(currentKey, currentViewKey, withPending));
       if (rows.some((row) => row.at(-1) === "Asignando...")) {
         const saved = await window.gestionUserDb.saveDataset(currentKey, currentViewKey, rows, activeCompanyId());
         rows = rowsWithSerialPlaceholder(normalizeDatasetRows(currentKey, currentViewKey, saved.rows));
       }
     } else {
-      rows = [];
+      rows = window.gestionOffline ? window.gestionOffline.overlayPending([], activeCompanyId(), currentKey, currentViewKey) : [];
     }
     localStorage.setItem(storageKey, JSON.stringify(rows));
 
@@ -198,7 +256,12 @@ async function syncDataset() {
       renderTable();
     }
   } catch (error) {
-    showToast(`${error.message} Se muestran los datos disponibles en este navegador.`, true);
+    showToast(
+      error.isNetworkError
+        ? "Sin internet: se muestra la ultima copia guardada en este equipo. Puedes seguir trabajando."
+        : `${error.message} Se muestran los datos disponibles en este navegador.`,
+      !error.isNetworkError
+    );
   }
 }
 
@@ -527,6 +590,9 @@ function renderTable() {
           if (cellIndex === serialIndex && /^SER-/.test(String(cell))) {
             return `<span class="serial-cell"><code>${renderedText}</code></span>`;
           }
+          if (cellIndex === serialIndex && /^PEND-/.test(String(cell))) {
+            return '<span class="serial-cell"><b class="status pending-sync" title="Se enviara al servidor cuando haya internet">Sin enviar</b></span>';
+          }
           return `<span>${renderedText}</span>`;
         })
         .join("");
@@ -784,16 +850,37 @@ async function handlePosAction(button) {
     try {
       // El servidor calcula precios y totales, descuenta inventario, registra el Kardex,
       // emite la factura y guarda la nota (corregible desde Ventas > Notas de Venta).
-      const note = await window.gestionUserDb.createSalesNote(
-        {
-          client,
-          paymentMethod,
-          taxName: posTaxName.trim() || "Impuesto",
-          taxRate: Number.isFinite(posTaxRate) ? posTaxRate : 0,
-          items: posCart.map((item) => ({ code: item.id, quantity: item.quantity })),
-        },
-        activeCompanyId()
-      );
+      const payload = {
+        companyId: activeCompanyId(),
+        client,
+        paymentMethod,
+        taxName: posTaxName.trim() || "Impuesto",
+        taxRate: Number.isFinite(posTaxRate) ? posTaxRate : 0,
+        items: posCart.map((item) => ({ code: item.id, quantity: item.quantity })),
+      };
+      const offline = window.gestionOffline;
+      const queuedSales = offline ? offline.pending({ kind: "sale", companyId: activeCompanyId() }).length : 0;
+      let note;
+      if (offline && (!navigator.onLine || queuedSales)) {
+        note = registerOfflineSale(payload);
+      } else {
+        try {
+          note = await window.gestionUserDb.createSalesNote(payload, activeCompanyId());
+        } catch (error) {
+          if (!error.isNetworkError || !offline) throw error;
+          note = registerOfflineSale(payload);
+        }
+      }
+      if (note.status === "Pendiente") {
+        posCart = [];
+        posClient = "Publico general";
+        posPayment = "Efectivo";
+        window.SalesNotesUI.showTicketDialog(note, { title: "Venta guardada sin internet" });
+        showToast(`Venta ${note.folio} guardada en este equipo. Se enviara sola cuando vuelva el internet.`);
+        offline.sync();
+        renderPos();
+        return;
+      }
       posCart = [];
       posClient = "Publico general";
       posPayment = "Efectivo";
@@ -808,10 +895,61 @@ async function handlePosAction(button) {
   renderPos();
 }
 
+// Venta sin internet: se guarda en la bandeja y se descuenta en la copia local del inventario.
+// El servidor confirma precios, existencias, folio y factura al sincronizar.
+function registerOfflineSale(payload) {
+  const items = posCart.map((item) => ({
+    code: item.id,
+    name: item.name,
+    unit: item.unit,
+    quantity: item.quantity,
+    price: item.price,
+    subtotal: Math.round(item.price * item.quantity * 100) / 100,
+  }));
+  const subtotal = Math.round(items.reduce((sum, item) => sum + item.subtotal, 0) * 100) / 100;
+  const taxAmount = Math.round(subtotal * (payload.taxRate / 100) * 100) / 100;
+  const total = Math.round((subtotal + taxAmount) * 100) / 100;
+  const queued = window.gestionOffline.queueSale(payload, { totalText: money(total), total, items });
+  const productRows = applyPendingSalesToStock(moduleRows("inventarios", "productos"), [queued]);
+  localStorage.setItem(rowsStorageKey("inventarios", "productos"), JSON.stringify(productRows));
+  return {
+    id: null,
+    folio: queued.offlineRef,
+    invoiceNumber: "Se asigna al conectarse",
+    date: queued.payload.offlineDate,
+    client: payload.client,
+    paymentMethod: payload.paymentMethod,
+    items,
+    subtotal,
+    taxName: payload.taxName,
+    taxRate: payload.taxRate,
+    taxAmount,
+    total,
+    status: "Pendiente",
+    version: 1,
+    createdBy: activeUser().username || "",
+  };
+}
+
+function applyPendingSalesToStock(productRows, sales) {
+  const result = productRows.map((row) => [...row]);
+  sales.forEach((sale) => {
+    (sale.payload?.items || []).forEach((item) => {
+      const row = result.find((entry) => String(entry[0]) === item.code);
+      if (row) row[4] = String(Math.round((numericValue(row[4]) - Number(item.quantity || 0)) * 1000) / 1000);
+    });
+  });
+  return result;
+}
+
 async function refreshPosInventory() {
   try {
     const dataset = await window.gestionUserDb.getDataset("inventarios", "productos", activeCompanyId());
-    const cleanRows = dataset.initialized && Array.isArray(dataset.rows) ? normalizeDatasetRows("inventarios", "productos", dataset.rows) : [];
+    let cleanRows = dataset.initialized && Array.isArray(dataset.rows) ? normalizeDatasetRows("inventarios", "productos", dataset.rows) : [];
+    if (window.gestionOffline) {
+      cleanRows = window.gestionOffline.overlayPending(cleanRows, activeCompanyId(), "inventarios", "productos");
+      cleanRows = applyPendingSalesToStock(cleanRows, window.gestionOffline.pending({ kind: "sale", companyId: activeCompanyId() }));
+    }
     localStorage.setItem(rowsStorageKey("inventarios", "productos"), JSON.stringify(cleanRows));
   } catch (error) {
     // Se conserva la copia local si falla la red.
@@ -1196,10 +1334,12 @@ view.addEventListener("click", async (event) => {
     const label = rows[index]?.[currentView.autoNumber?.index ?? 0] || rows[index]?.[1] || "este registro";
     if (!window.confirm(`¿Eliminar ${label}? Esta accion no se puede deshacer.`)) return;
     button.disabled = true;
-    rows.splice(index, 1);
-    refreshDataView();
-    await saveRows();
-    showToast("Registro eliminado correctamente.");
+    try {
+      const result = await commitRowChange({ type: "delete", index });
+      showToast(savedMessage(result, "Registro eliminado correctamente."));
+    } catch (error) {
+      showToast(error.message, true);
+    }
   }
 });
 
@@ -1214,9 +1354,7 @@ form.addEventListener("submit", async (event) => {
   const wasEditing = editIndex !== null;
   const data = new FormData(form);
   const values = currentView.fields.map(([, type], index) => formatFieldValue(data.get(`field-${index}`), type));
-  values.push(wasEditing ? rows[editIndex].at(-1) : "Asignando...");
-  if (wasEditing) rows[editIndex] = values;
-  else rows.unshift(values);
+  const targetIndex = editIndex;
 
   if (submitBtn) {
     submitBtn.disabled = true;
@@ -1224,9 +1362,10 @@ form.addEventListener("submit", async (event) => {
   }
   try {
     closeForm();
-    refreshDataView();
-    await saveRows();
-    showToast(wasEditing ? "Registro actualizado correctamente." : "Registro guardado correctamente.");
+    const result = await commitRowChange({ type: wasEditing ? "update" : "add", index: targetIndex, values });
+    showToast(savedMessage(result, wasEditing ? "Registro actualizado correctamente." : "Registro guardado correctamente."));
+  } catch (error) {
+    showToast(error.message, true);
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
@@ -1241,4 +1380,21 @@ dialog.addEventListener("click", (event) => {
   if (event.target === dialog) closeForm();
 });
 window.addEventListener("storage", handleStoredRowsChange);
+window.gestionOffline?.on((event) => {
+  if (event.type === "dataset-synced" && Number(event.companyId) === activeCompanyId()) {
+    if (event.moduleKey === currentKey && event.viewKey === currentViewKey && Array.isArray(currentView.columns)) {
+      rows = rowsWithSerialPlaceholder(normalizeDatasetRows(currentKey, currentViewKey, event.rows));
+      refreshDataView();
+    } else if (typeof currentView.metrics === "string") {
+      renderMetrics();
+    }
+    const missing = (event.results || []).filter((result) => result.status === "missing").length;
+    if (missing) showToast(`${missing} cambio(s) no se aplicaron porque otro usuario elimino el registro. Revisa el indicador de pendientes.`, true);
+  }
+  if (event.type === "sale-synced") {
+    showToast(`Venta ${event.item.offlineRef} enviada: nota ${event.note.folio}, factura ${event.note.invoiceNumber}.`);
+    if (currentView.type === "pos") refreshPosInventory().then(() => renderPos());
+  }
+  if (event.type === "failed") showToast(`No se pudo aplicar un cambio pendiente: ${event.error}`, true);
+});
 initializePage();

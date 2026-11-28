@@ -48,6 +48,9 @@ async function ensureSalesNotesTables() {
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT uq_sales_note_folio UNIQUE (company_id, folio)
       )`);
+      // Ventas capturadas sin internet: referencia unica del dispositivo para no duplicar al reintentar.
+      await pool.query("ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS client_ref VARCHAR(64) NULL");
+      await pool.query("ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS offline_ref VARCHAR(40) NULL");
       await pool.query(`CREATE TABLE IF NOT EXISTS sales_note_revisions (
         id BIGSERIAL PRIMARY KEY,
         note_id BIGINT NOT NULL,
@@ -157,6 +160,7 @@ function publicNote(row, revisions = null) {
     status: row.status,
     version: Number(row.version),
     createdBy: row.created_by_name,
+    offlineRef: row.offline_ref || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -281,7 +285,7 @@ async function prepare(user, companyIdRaw) {
 }
 
 async function createSalesNote(user, body = {}, ipAddress = "local") {
-  assertAllowedFields(body, ["companyId", "client", "paymentMethod", "taxName", "taxRate", "items"], "nota de venta");
+  assertAllowedFields(body, ["companyId", "client", "paymentMethod", "taxName", "taxRate", "items", "clientRef", "offlineDate", "offlineRef"], "nota de venta");
   requireAction(user, "ventas", "pos", 1);
   const { companyId, company } = await prepare(user, body.companyId);
   const client = cleanClient(body.client);
@@ -290,10 +294,26 @@ async function createSalesNote(user, body = {}, ipAddress = "local") {
   const taxRate = Number(body.taxRate ?? company.taxRate ?? 0);
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) throw httpError("El porcentaje de impuesto no es valido.");
   const requested = parseItemsInput(body.items, { allowPrice: false });
-  const today = businessDate();
+  const clientRef = body.clientRef === undefined ? null : String(body.clientRef);
+  if (clientRef !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(clientRef)) throw httpError("La referencia de la venta no es valida.");
+  const offlineRef = clientRef ? sanitizeText(body.offlineRef || "", 40) || null : null;
+  let today = businessDate();
+  // Venta hecha sin internet: se registra con la fecha real en que ocurrio (maximo 30 dias atras).
+  if (clientRef && isIsoDate(body.offlineDate) && body.offlineDate <= today) {
+    const oldest = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
+    if (body.offlineDate >= oldest) today = body.offlineDate;
+  }
   const dateLabel = displayDate(today, company.locale);
 
+  let duplicate = false;
   const note = await withTransaction(user, async (connection) => {
+    if (clientRef) {
+      const [existing] = await connection.query("SELECT * FROM sales_notes WHERE company_id = ? AND client_ref = ? LIMIT 1", [companyId, clientRef]);
+      if (existing.length) {
+        duplicate = true;
+        return { ...publicNote(existing[0], []), stockWarnings: [], duplicate: true };
+      }
+    }
     const productRows = await readDatasetForUpdate(connection, companyId, "inventarios", "productos");
     const kardexRows = await readDatasetForUpdate(connection, companyId, "inventarios", "kardex");
     const invoiceRows = await readDatasetForUpdate(connection, companyId, "ventas", "facturas");
@@ -333,9 +353,9 @@ async function createSalesNote(user, body = {}, ipAddress = "local") {
 
     await connection.query(
       `INSERT INTO sales_notes (company_id, folio, invoice_number, note_date, client, payment_method, items_json,
-       subtotal, tax_name, tax_rate, tax_amount, total, status, version, created_by, created_by_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Vigente', 1, ?, ?)`,
-      [companyId, folio, invoice.number, today, client, paymentMethod, JSON.stringify(items), totals.subtotal, taxName, taxRate, totals.taxAmount, totals.total, user.id, user.username || ""]
+       subtotal, tax_name, tax_rate, tax_amount, total, status, version, created_by, created_by_name, client_ref, offline_ref)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Vigente', 1, ?, ?, ?, ?)`,
+      [companyId, folio, invoice.number, today, client, paymentMethod, JSON.stringify(items), totals.subtotal, taxName, taxRate, totals.taxAmount, totals.total, user.id, user.username || "", clientRef, offlineRef]
     );
     const [saved] = await connection.query("SELECT * FROM sales_notes WHERE company_id = ? AND folio = ? LIMIT 1", [companyId, folio]);
     const negative = items
@@ -345,13 +365,14 @@ async function createSalesNote(user, body = {}, ipAddress = "local") {
     return { ...publicNote(saved[0], []), stockWarnings: negative };
   });
 
+  if (duplicate) return note;
   await logSecurityEvent({
     companyId,
     userId: user.id,
     action: "SALES_NOTE_CREATED",
     severity: "INFO",
     ipAddress,
-    details: { folio: note.folio, total: note.total, items: note.items.length, username: user.username },
+    details: { folio: note.folio, total: note.total, items: note.items.length, username: user.username, offline: Boolean(clientRef) },
   });
   return note;
 }

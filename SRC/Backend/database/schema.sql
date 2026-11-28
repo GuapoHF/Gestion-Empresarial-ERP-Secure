@@ -579,3 +579,30 @@ CREATE POLICY rls_inventory_snapshots_isolation ON inventory_snapshots
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON sales_notes, sales_note_revisions, inventory_snapshots TO app_backend_user;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_backend_user;
+
+-- ==============================================================================
+-- v1.4: Trabajo sin internet (sincronizacion idempotente)
+-- ==============================================================================
+ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS client_ref VARCHAR(64);
+ALTER TABLE sales_notes ADD COLUMN IF NOT EXISTS offline_ref VARCHAR(40);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_notes_client_ref ON sales_notes (company_id, client_ref) WHERE client_ref IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS sync_applied_ops (
+    company_id INT NOT NULL,
+    op_id VARCHAR(64) NOT NULL,
+    applied_by INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, op_id)
+);
+ALTER TABLE sync_applied_ops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sync_applied_ops FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_sync_applied_ops_isolation ON sync_applied_ops;
+CREATE POLICY rls_sync_applied_ops_isolation ON sync_applied_ops
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+GRANT SELECT, INSERT, UPDATE, DELETE ON sync_applied_ops TO app_backend_user;
