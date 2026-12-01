@@ -3,7 +3,7 @@
 // - Las pantallas se piden primero a internet (asi cada actualizacion llega de inmediato);
 //   la copia en cache solo se usa si no hay conexion. Los cambios hechos sin internet se guardan
 //   en el equipo (offline-sync.js) y se envian solos al reconectar.
-const CACHE = "gestion-erp-v1.4.0";
+const CACHE = "gestion-erp-v1.5.0";
 // Todas las pantallas y recursos: asi la app abre aunque no haya internet.
 const SHELL = [
   "/admin.html",
@@ -12,7 +12,7 @@ const SHELL = [
   "/assets/app/icon-192.png",
   "/assets/app/icon-512.png",
   "/assets/app/icon-maskable-512.png",
-  "/assets/css/styles.css?v=11",
+  "/assets/css/styles.css?v=12",
   "/assets/icons/admin.svg",
   "/assets/icons/back.svg",
   "/assets/icons/chevron-down.svg",
@@ -64,6 +64,7 @@ const SHELL = [
   "/assets/js/bitacora.js",
   "/assets/js/catalogos.js",
   "/assets/js/configuracion.js",
+  "/assets/js/descargar.js",
   "/assets/js/cuenta.js",
   "/assets/js/empleado.js",
   "/assets/js/empleados.js",
@@ -85,6 +86,7 @@ const SHELL = [
   "/configuracion.html",
   "/cuenta.html",
   "/dashboard.html",
+  "/descargar.html",
   "/empleado.html",
   "/empleados.html",
   "/index.html",

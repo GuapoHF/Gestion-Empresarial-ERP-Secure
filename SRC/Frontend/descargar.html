@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Descargar Gestion Empresarial</title>
+    <meta name="description" content="Descarga la aplicacion de Gestion Empresarial para Windows, Mac o celular." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./assets/css/styles.css?v=12" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#4a6fa5" />
+    <link rel="icon" href="/assets/app/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/assets/app/apple-touch-icon.png" />
+  </head>
+  <body class="download-body">
+    <header class="download-nav">
+      <a class="brand" href="./descargar.html" data-static-brand="true">Gestion Empresarial<span>.</span></a>
+      <a class="download-nav-link" href="./login.html">Abrir en el navegador</a>
+    </header>
+
+    <main class="download-page">
+      <section class="download-hero">
+        <img src="./assets/app/icon-192.png" alt="" width="96" height="96" />
+        <h1>Gestion Empresarial en tu computadora</h1>
+        <p>Inventarios, ventas, punto de venta, compras y contabilidad en una sola aplicacion. Se actualiza sola y sigue funcionando si se va el internet.</p>
+        <a class="download-primary" id="download-primary" href="#opciones">Descargar</a>
+        <small id="download-primary-note">Gratis para el personal de la empresa</small>
+      </section>
+
+      <section class="download-options" id="opciones" aria-label="Opciones de descarga">
+        <article class="download-card" data-platform="windows">
+          <h2>Windows</h2>
+          <p>Windows 10 y 11 (64 bits).</p>
+          <a class="primary-action" id="download-windows" href="#">Descargar para Windows</a>
+          <small>Archivo .exe</small>
+        </article>
+        <article class="download-card" data-platform="mac">
+          <h2>Mac</h2>
+          <p>macOS 12 o superior (Intel y Apple Silicon).</p>
+          <a class="primary-action" id="download-mac" href="#">Descargar para Mac</a>
+          <small>Archivo .dmg</small>
+        </article>
+        <article class="download-card" data-platform="mobile">
+          <h2>Celular y tablet</h2>
+          <p>Android y iPhone: se instala desde el navegador, sin tienda de apps.</p>
+          <a class="secondary-action" href="./login.html">Abrir e instalar</a>
+          <small>Android: menu ⋮ → Instalar app · iPhone: Compartir → Agregar a inicio</small>
+        </article>
+      </section>
+
+      <section class="download-steps" aria-labelledby="steps-title">
+        <h2 id="steps-title">Como instalarla en Windows</h2>
+        <ol>
+          <li><strong>Descarga</strong> el archivo <code>Gestion-Empresarial-Setup.exe</code> y abrelo.</li>
+          <li>Si Windows muestra <em>"Windows protegio su PC"</em>, pulsa <strong>Mas informacion</strong> y luego <strong>Ejecutar de todas formas</strong>. Aparece porque la app es nueva y aun no tiene firma digital comercial.</li>
+          <li>Se instala sola en unos segundos y crea el icono <strong>Gestion Empresarial</strong> en el escritorio.</li>
+          <li>Inicia sesion con tu usuario. Si aun no tienes uno, pulsa <em>Registrate aqui</em> y espera la aprobacion del administrador.</li>
+        </ol>
+        <h2>En Mac</h2>
+        <ol>
+          <li>Abre el archivo <code>.dmg</code> y arrastra <strong>Gestion Empresarial</strong> a <strong>Aplicaciones</strong>.</li>
+          <li>La primera vez, haz clic derecho en la app → <strong>Abrir</strong> → <strong>Abrir</strong>. Si macOS no lo permite, ve a <em>Ajustes del Sistema → Privacidad y seguridad</em> y pulsa <strong>Abrir de todas formas</strong>.</li>
+        </ol>
+      </section>
+    </main>
+
+    <footer class="download-footer">
+      <p>Las actualizaciones del sistema llegan automaticamente; no necesitas volver a descargar la app.</p>
+    </footer>
+    <script src="./assets/js/descargar.js"></script>
+  </body>
+</html>

@@ -6,6 +6,10 @@
     });
   }
 
+  if (/GestionEmpresarialDesktop/.test(window.navigator.userAgent)) {
+    document.documentElement.classList.add("is-desktop-app");
+    return;
+  }
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   if (isStandalone) {
     document.documentElement.classList.add("is-installed-app");
