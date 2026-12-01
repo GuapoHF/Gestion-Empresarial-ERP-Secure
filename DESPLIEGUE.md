@@ -107,7 +107,32 @@ una semana sin uso; para uso diario de un negocio conviene el plan Pro.
 
 ---
 
-## 3. Instalar la app (lo que hace cada usuario)
+## 3. Página de descargas y programa para PC (como Zoom)
+
+Una vez publicado, el sistema tiene su propia página de descargas:
+**`https://TU-DIRECCION/descargar.html`** (también enlazada desde la pantalla de inicio de sesión).
+Detecta si la persona usa Windows, Mac o celular y le ofrece el botón correcto.
+
+Para que los botones de Windows y Mac descarguen el programa hay que publicar los instaladores
+**una vez** (y de nuevo solo si cambia el programa, no el sistema):
+
+1. En GitHub → **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+   nombre `APP_URL`, valor `https://TU-DIRECCION` (la de Render). Así el programa abre directo tu sistema.
+2. GitHub → pestaña **Actions** → **Instaladores de escritorio** → **Run workflow** → versión `1.0.0` → **Run**.
+3. En unos 10 minutos aparece en **Releases** la versión con `Gestion-Empresarial-Setup.exe` (Windows)
+   y `Gestion-Empresarial-Mac.dmg` (Mac). La página de descargas siempre apunta a la más reciente.
+
+Lo que ve cada persona: descarga → abre el archivo → se instala sola con ícono en el escritorio y en el
+menú Inicio → inicia sesión. El programa recuerda la sesión hasta 12 horas, imprime tickets y sigue
+funcionando sin internet como la versión web. Las actualizaciones del sistema llegan solas.
+
+> Sin firma digital, Windows muestra **"Windows protegió su PC"**: pulsar **Más información →
+> Ejecutar de todas formas** (solo la primera vez). En Mac: clic derecho → **Abrir**. Para quitar esos avisos
+> se necesita comprar un certificado de firma de código (Windows) y una cuenta de Apple Developer (Mac).
+
+---
+
+## 4. Instalar desde el navegador (celulares, o PCs sin el programa)
 
 Envíales el enlace y estas instrucciones:
 
@@ -143,7 +168,7 @@ a **Punto de Venta**, **Notas de Venta** y **Comparativo de Inventario**.
 
 ---
 
-## 4. Opción alternativa — Instalarlo en una PC (descargar y ejecutar)
+## 5. Opción alternativa — Ejecutar el servidor en una PC (pruebas)
 
 Sirve para probar o hacer una demostración en tu propia computadora. Para el uso diario usa la app instalable.
 
@@ -181,7 +206,7 @@ Para actualizar una PC: descarga el ZIP nuevo, reemplaza la carpeta **conservand
 
 ---
 
-## 5. Problemas frecuentes
+## 6. Problemas frecuentes
 
 | Mensaje | Solución |
 |---|---|
@@ -190,4 +215,6 @@ Para actualizar una PC: descarga el ZIP nuevo, reemplaza la carpeta **conservand
 | `password authentication failed` | Contraseña incorrecta o con caracteres sin codificar (ver paso 1.4). |
 | La página tarda ~1 minuto en abrir | Estás en el plan gratuito de Render, que se duerme; usa el plan Starter. |
 | Los enlaces de "Olvidé mi contraseña" apuntan a localhost | Configura `APP_ORIGIN` con la dirección pública. |
+| El botón "Descargar para Windows" da error 404 | Aún no se publican los instaladores: paso 3 (Run workflow). |
+| El programa pide "Conectar con el servidor" | Escribe la dirección de Render. Para que no lo pida, define `APP_URL` antes de publicar los instaladores. |
 | No aparece el botón "Instalar app" | Usa Chrome o Edge (en iPhone, Safari) y entra por `https://`. Si ya está instalada, el botón no se muestra. |

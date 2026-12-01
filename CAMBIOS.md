@@ -1,3 +1,14 @@
+# Cambios — versión 1.5.0
+
+## Programa para PC y página de descargas
+- Nueva página **`/descargar.html`** (como la de Zoom): detecta Windows, Mac o celular y ofrece el botón correcto.
+  También aparece un enlace en la pantalla de inicio de sesión.
+- **Programa de escritorio** (carpeta `desktop/`, Electron) para Windows (`.exe`) y Mac (`.dmg`): ventana propia,
+  ícono en el escritorio y el menú Inicio, menú en español, impresión de tickets y la misma función sin internet.
+  No guarda contraseñas de la base de datos; solo la dirección del servidor.
+- Los instaladores se generan y publican solos en GitHub Releases con la acción **Instaladores de escritorio**.
+- El sistema ya no pide la contraseña cada vez que se abre mientras la sesión siga vigente (máximo 12 horas).
+
 # Cambios — versión 1.4.0
 
 ## Trabajo sin internet

@@ -1,0 +1,73 @@
+{
+  "name": "gestion-empresarial-desktop",
+  "productName": "Gestion Empresarial",
+  "version": "1.0.0",
+  "description": "Aplicacion de escritorio de Gestion Empresarial",
+  "author": "Gestion Empresarial",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux AppImage --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.gestionempresarial.erp",
+    "productName": "Gestion Empresarial",
+    "copyright": "Gestion Empresarial",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app-config.json",
+      "pages/**",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "Gestion-Empresarial-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Gestion Empresarial",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.business",
+      "artifactName": "Gestion-Empresarial-Mac.${ext}"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png",
+      "category": "Office",
+      "artifactName": "Gestion-Empresarial-Linux.${ext}"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GuapoHF/Gestion-Empresarial-ERP-Secure.git"
+  }
+}

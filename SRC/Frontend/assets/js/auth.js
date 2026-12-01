@@ -22,6 +22,14 @@ function setStatusParagraph(container, mainMessage, suffixText) {
   }
 }
 
+// Si ya hay una sesion vigente (cookie segura del servidor, maximo 12 horas), se entra directo:
+// asi la app de escritorio o instalada no pide la contrasena cada vez que se abre.
+if (loginForm && window.gestionUserDb && !new URLSearchParams(window.location.search).has("cuenta")) {
+  window.gestionUserDb.validateSession().then((user) => {
+    if (user) window.location.replace("./dashboard.html");
+  });
+}
+
 if (usernameInput && sessionStorage.getItem("gestionUser")) {
   usernameInput.value = sessionStorage.getItem("gestionUser");
 }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'" />
+    <title>Gestion Empresarial | Conectar</title>
+    <link rel="stylesheet" href="./pages.css" />
+  </head>
+  <body>
+    <main>
+      <img src="./icon.png" alt="" />
+      <h1>Conectar con el servidor</h1>
+      <p>Escribe la direccion del sistema de tu empresa. Solo se hace una vez en este equipo.</p>
+      <form id="setup-form">
+        <label for="server-url">Direccion del servidor</label>
+        <input id="server-url" type="text" inputmode="url" placeholder="https://gestion-empresarial.onrender.com" autocomplete="off" required />
+        <small>Pidesela al administrador del sistema.</small>
+        <button type="submit" id="setup-submit">Conectar</button>
+      </form>
+      <p class="msg" id="setup-msg" hidden></p>
+    </main>
+    <script src="./setup.js"></script>
+  </body>
+</html>

@@ -4751,3 +4751,182 @@ select[aria-invalid="true"] {
 .sync-error {
   color: #b42318;
 }
+
+/* ---- Pagina de descargas ---- */
+.download-body {
+  background: var(--page);
+}
+
+.download-nav {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 auto;
+  max-width: 1080px;
+  padding: 20px 24px;
+}
+
+.download-nav-link {
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.download-page {
+  margin: 0 auto;
+  max-width: 1080px;
+  padding: 0 24px 48px;
+}
+
+.download-hero {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 48px 0 40px;
+  text-align: center;
+}
+
+.download-hero img {
+  border-radius: 22px;
+  box-shadow: 0 12px 30px rgba(74, 111, 165, 0.25);
+}
+
+.download-hero h1 {
+  font-size: clamp(26px, 4vw, 38px);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 8px 0 0;
+}
+
+.download-hero p {
+  color: var(--muted);
+  font-size: 16px;
+  margin: 0;
+  max-width: 620px;
+}
+
+.download-primary {
+  background: var(--primary);
+  border-radius: 10px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  margin-top: 8px;
+  padding: 14px 32px;
+  text-decoration: none;
+}
+
+.download-primary:hover {
+  filter: brightness(1.08);
+}
+
+.download-hero small {
+  color: var(--muted);
+}
+
+.download-options {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.download-card {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 22px;
+}
+
+.download-card.is-current {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.download-card h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.download-card p,
+.download-card small {
+  color: var(--muted);
+  margin: 0;
+}
+
+.download-card p {
+  flex: 1;
+}
+
+.download-card .primary-action,
+.download-card .secondary-action {
+  justify-content: center;
+  margin-left: 0;
+  text-decoration: none;
+  width: 100%;
+}
+
+.download-steps {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  margin-top: 24px;
+  padding: 24px 28px;
+}
+
+.download-steps h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+
+.download-steps h2:not(:first-child) {
+  margin-top: 20px;
+}
+
+.download-steps ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.download-steps code {
+  background: var(--primary-soft);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 1px 5px;
+}
+
+.download-footer {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 0 24px 32px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .download-options {
+    grid-template-columns: 1fr;
+  }
+
+  .download-hero {
+    padding-top: 24px;
+  }
+}
+
+/* Dentro de la app de escritorio no se ofrece instalar ni descargar. */
+.is-desktop-app .install-app-button,
+.is-desktop-app .login-download {
+  display: none !important;
+}
+
+.login-download {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 12px 0 0;
+  text-align: center;
+}
