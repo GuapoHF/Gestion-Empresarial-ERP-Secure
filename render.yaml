@@ -1,11 +1,13 @@
 # Blueprint de Render: publica el sistema como pagina web con HTTPS.
+# Plan "free": sin costo; se duerme tras 15 min sin uso (tarda ~1 min en despertar).
+# Para uso diario cambia a "starter" (~7 USD/mes) desde el panel de Render o aqui.
 # En Render: New > Blueprint > selecciona este repositorio. Cada "push" a la rama
 # principal vuelve a publicar automaticamente (asi llegan las actualizaciones).
 services:
   - type: web
     name: gestion-empresarial
     runtime: node
-    plan: starter
+    plan: free
     region: ohio
     rootDir: SRC/Backend
     buildCommand: npm ci
