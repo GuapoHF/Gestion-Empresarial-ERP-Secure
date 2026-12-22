@@ -77,9 +77,13 @@
                 <img src="./assets/icons/inventory-search.svg" alt="" />
                 <input id="employee-search" type="search" placeholder="Buscar por nombre, correo, puesto o sucursal..." />
               </label>
-              <label class="employee-filter" id="employee-company-filter" hidden>
+              <label class="employee-filter" id="employee-company-filter">
                 <span>Empresa</span>
-                <select id="employee-company"></select>
+                <select id="employee-company" disabled></select>
+              </label>
+              <label class="employee-filter">
+                <span>Tipo</span>
+                <select id="employee-type-filter"><option value="">Todos</option><option value="Permanente">Permanente</option><option value="Eventual">Eventual</option></select>
               </label>
               <label class="employee-filter">
                 <span>Estatus</span>
@@ -87,7 +91,7 @@
               </label>
             </div>
             <div class="employee-table" id="employee-table" aria-live="polite">
-              <div class="employee-row head"><span>Empleado</span><span>Puesto</span><span>Sucursal / Almacen</span><span>Area Operativa</span><span>Acciones</span></div>
+              <div class="employee-row head"><span>Empleado</span><span>Puesto</span><span>Sucursal / Almacen</span><span>Area Operativa</span><span>Tipo</span><span>Acciones</span></div>
               <div class="employee-empty" id="employee-loading">Cargando empleados...</div>
             </div>
             <p class="module-toast" id="employee-message" role="status" hidden></p>

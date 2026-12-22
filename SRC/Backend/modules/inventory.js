@@ -43,14 +43,19 @@ async function ensureInventoryTables() {
   return inventoryTablesPromise;
 }
 
+function isNewProductRow(row) {
+  return Array.isArray(row) && row.length >= 9 && /^(activo|inactivo|bajo minimo)/i.test(String(row[7] || ""));
+}
+
 function productFromRow(row) {
+  const newFormat = isNewProductRow(row);
   return {
     code: sanitizeText(row[0], 60) || "SIN-CODIGO",
     name: sanitizeText(row[1], 200) || "Producto sin nombre",
     category: sanitizeText(row[2], 120),
     unit: sanitizeText(row[3], 40),
-    quantity: Math.round(parseNumber(row[4]) * 1000) / 1000,
-    unitPrice: round2(parseNumber(row[5])),
+    quantity: newFormat ? 0 : Math.round(parseNumber(row[4]) * 1000) / 1000,
+    unitPrice: round2(parseNumber(newFormat ? row[4] : row[5])),
   };
 }
 

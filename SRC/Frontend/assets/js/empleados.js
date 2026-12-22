@@ -2,6 +2,7 @@ const employeeSearch = document.querySelector("#employee-search");
 const employeeTable = document.querySelector("#employee-table");
 const employeeMessage = document.querySelector("#employee-message");
 const employeeStatus = document.querySelector("#employee-status");
+const employeeTypeFilter = document.querySelector("#employee-type-filter");
 const companyFilter = document.querySelector("#employee-company-filter");
 const companySelect = document.querySelector("#employee-company");
 const deleteDialog = document.querySelector("#delete-employee-dialog");
@@ -39,12 +40,15 @@ function updateSummary(rows) {
 function renderEmployees() {
   employeeTable.querySelectorAll(".employee-row:not(.head), .employee-empty").forEach((row) => row.remove());
   const term = employeeSearch.value.trim().toLowerCase();
-  const filtered = employees.filter((employee) =>
-    [employee.firstName, employee.lastName, employee.secondLastName, employee.email, employee.position, employee.branch, employee.company, employee.systemRole]
+  const typeFilterVal = employeeTypeFilter?.value || "";
+  const filtered = employees.filter((employee) => {
+    const empType = employee.employmentType || "Permanente";
+    if (typeFilterVal && empType !== typeFilterVal) return false;
+    return [employee.firstName, employee.lastName, employee.secondLastName, employee.email, employee.position, employee.branch, employee.company, employee.systemRole, empType]
       .join(" ")
       .toLowerCase()
-      .includes(term)
-  );
+      .includes(term);
+  });
   updateSummary(filtered);
   if (!filtered.length) {
     employeeTable.insertAdjacentHTML("beforeend", '<div class="employee-empty">No hay empleados que coincidan con los filtros.</div>');
@@ -53,8 +57,9 @@ function renderEmployees() {
   employeeTable.insertAdjacentHTML(
     "beforeend",
     filtered
-      .map(
-        (employee) => `
+      .map((employee) => {
+        const empType = employee.employmentType || "Permanente";
+        return `
     <div class="employee-row" data-employee-id="${employee.id}">
       <div class="employee-name"><b>${initials(employee)}</b><strong>${escapeHtml(
         [employee.firstName, employee.lastName, employee.secondLastName].filter(Boolean).join(" ")
@@ -62,9 +67,10 @@ function renderEmployees() {
       <span>${escapeHtml(employee.position)}</span><span>${escapeHtml(
         employee.company ? `${employee.branch} · ${employee.company}` : employee.branch
       )}</span><b class="status ${employee.status === "Activo" ? "complete" : "pending"}">${escapeHtml(employee.systemRole)}</b>
+      <b class="status ${empType === "Permanente" ? "complete" : "processing"}">${escapeHtml(empType)}</b>
       <span class="row-actions"><a href="./empleado.html?id=${employee.id}" title="Editar empleado" aria-label="Editar empleado"><img src="./assets/icons/inventory-edit.svg" alt="" /></a><button type="button" data-action="delete" title="Eliminar empleado" aria-label="Eliminar empleado"><img src="./assets/icons/inventory-delete.svg" alt="" /></button></span>
-    </div>`
-      )
+    </div>`;
+      })
       .join("")
   );
 }
@@ -73,8 +79,8 @@ async function loadEmployees() {
   employeeTable.querySelectorAll(".employee-row:not(.head), .employee-empty").forEach((row) => row.remove());
   employeeTable.insertAdjacentHTML("beforeend", '<div class="employee-empty">Cargando empleados...</div>');
   try {
-    const selectedCompanyId = companySelect.value || (currentEmployeeUser?.isGlobalAdmin ? "all" : currentEmployeeUser?.companyId);
-    employees = await window.gestionUserDb.listEmployees({ companyId: selectedCompanyId, status: employeeStatus.value });
+    const activeCompanyId = currentEmployeeUser?.companyId;
+    employees = await window.gestionUserDb.listEmployees({ companyId: activeCompanyId, status: employeeStatus.value });
     renderEmployees();
   } catch (error) {
     employees = [];
@@ -84,21 +90,16 @@ async function loadEmployees() {
 }
 
 async function setupCompanies() {
-  if (!currentEmployeeUser?.isGlobalAdmin) return;
-  try {
-    const companies = await window.gestionUserDb.listCompanies();
-    companySelect.innerHTML =
-      '<option value="all" selected>Todas las empresas</option>' +
-      companies.map((company) => `<option value="${company.id}">${escapeHtml(company.name)}</option>`).join("");
-    companyFilter.hidden = false;
-  } catch (error) {
-    showMessage(error.message, true);
-  }
+  const activeId = currentEmployeeUser?.companyId || 1;
+  const activeName = currentEmployeeUser?.company || "Empresa activa";
+  companySelect.innerHTML = `<option value="${escapeHtml(activeId)}" selected>${escapeHtml(activeName)}</option>`;
+  companySelect.disabled = true;
+  companyFilter.hidden = false;
 }
 
 employeeSearch.addEventListener("input", renderEmployees);
 employeeStatus.addEventListener("change", loadEmployees);
-companySelect.addEventListener("change", loadEmployees);
+employeeTypeFilter?.addEventListener("change", renderEmployees);
 
 employeeTable.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action='delete']");

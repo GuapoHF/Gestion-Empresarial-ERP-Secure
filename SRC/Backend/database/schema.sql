@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS employees (
     position VARCHAR(120) NOT NULL,
     branch VARCHAR(120) NOT NULL,
     system_role VARCHAR(40) NOT NULL DEFAULT 'Empleado',
+    employment_type VARCHAR(30) NOT NULL DEFAULT 'Permanente',
     status VARCHAR(30) NOT NULL DEFAULT 'Activo',
     created_by INT,
     deleted_by INT,
@@ -606,3 +607,60 @@ CREATE POLICY rls_sync_applied_ops_isolation ON sync_applied_ops
         OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
     );
 GRANT SELECT, INSERT, UPDATE, DELETE ON sync_applied_ops TO app_backend_user;
+
+-- ==============================================================================
+-- v1.6: Documentos multi-articulo (Recepciones de compra y Facturas de venta)
+--       y tipo de contratacion en empleados (Permanente / Eventual)
+-- ==============================================================================
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS employment_type VARCHAR(30) NOT NULL DEFAULT 'Permanente';
+
+CREATE TABLE IF NOT EXISTS commercial_documents (
+    id BIGSERIAL PRIMARY KEY,
+    company_id INT NOT NULL,
+    doc_kind VARCHAR(20) NOT NULL,
+    doc_number VARCHAR(50) NOT NULL,
+    reference_number VARCHAR(80) NOT NULL DEFAULT '',
+    invoice_type VARCHAR(40) NOT NULL DEFAULT '',
+    capture_date VARCHAR(10) NOT NULL,
+    party_code VARCHAR(60) NOT NULL DEFAULT '',
+    party_name VARCHAR(200) NOT NULL,
+    warehouse VARCHAR(120) NOT NULL DEFAULT '',
+    currency_code CHAR(3) NOT NULL DEFAULT 'HNL',
+    exchange_country VARCHAR(20) NOT NULL DEFAULT 'Honduras',
+    exchange_rate DECIMAL(12,4) NOT NULL DEFAULT 1,
+    items_json TEXT NOT NULL,
+    subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+    discount DECIMAL(18,2) NOT NULL DEFAULT 0,
+    tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+    tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+    operating_expenses DECIMAL(18,2) NOT NULL DEFAULT 0,
+    total DECIMAL(18,2) NOT NULL DEFAULT 0,
+    total_lbs DECIMAL(18,3) NOT NULL DEFAULT 0,
+    total_kg DECIMAL(18,3) NOT NULL DEFAULT 0,
+    status VARCHAR(30) NOT NULL DEFAULT 'Registrada',
+    notes VARCHAR(500) NOT NULL DEFAULT '',
+    created_by INT NOT NULL,
+    created_by_name VARCHAR(80) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_commercial_document UNIQUE (company_id, doc_kind, doc_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_commercial_docs_company_kind ON commercial_documents (company_id, doc_kind, capture_date DESC);
+
+ALTER TABLE commercial_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE commercial_documents FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS rls_commercial_documents_isolation ON commercial_documents;
+CREATE POLICY rls_commercial_documents_isolation ON commercial_documents
+    FOR ALL
+    USING (
+        current_user = 'postgres'
+        OR current_setting('app.backend_service', true) = 'true'
+        OR current_setting('app.is_global_admin', true) = 'true'
+        OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::INT
+    );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON commercial_documents TO app_backend_user;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_backend_user;
+
