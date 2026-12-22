@@ -131,6 +131,7 @@ function populateEmployee(employee) {
     position: employee.position,
     branch: employee.branch,
     systemRole: employee.systemRole,
+    employmentType: employee.employmentType || "Permanente",
   }).forEach(([name, value]) => {
     const field = employeeForm.elements.namedItem(name);
     if (field) field.value = value || "";
@@ -190,17 +191,17 @@ employeeForm.addEventListener("submit", async (event) => {
   try {
     const user = currentSessionUser();
     employeeCompanies = await window.gestionUserDb.listCompanies();
-    if (user.isGlobalAdmin) {
-      employeeCompany.innerHTML = employeeCompanies
-        .map(
-          (company) =>
-            `<option value="${company.id}" ${Number(company.id) === Number(user.companyId) ? "selected" : ""}>${escapeHtml(company.name)} (${escapeHtml(
-              company.countryCode
-            )})</option>`
-        )
-        .join("");
-      employeeCompanyField.hidden = false;
-    }
+    const activeCompany =
+      employeeCompanies.find((company) => Number(company.id) === Number(user.companyId)) || {
+        id: Number(user.companyId || 1),
+        name: user.company || "Empresa activa",
+        countryCode: user.countryCode || "HN",
+      };
+    employeeCompany.innerHTML = `<option value="${activeCompany.id}" selected>${escapeHtml(activeCompany.name)} (${escapeHtml(
+      activeCompany.countryCode
+    )})</option>`;
+    employeeCompany.disabled = true;
+    employeeCompanyField.hidden = false;
     applyCountryDocuments();
     if (employeeId) {
       populateEmployee(await window.gestionUserDb.getEmployee(employeeId));

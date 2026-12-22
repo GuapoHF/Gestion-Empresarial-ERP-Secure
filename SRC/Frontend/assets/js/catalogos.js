@@ -101,13 +101,32 @@ function deserializeCatalogRows(rawRows) {
   }));
 }
 
+const DEFAULT_CATALOG_ROWS = {
+  categorias: [
+    { name: "Shifon", description: "Tela ligera y fluida para confeccion.", status: "Activo", color: "", serial: "" },
+    { name: "Felpa", description: "Tejido afelpado para sudaderas y prendas termicas.", status: "Activo", color: "", serial: "" },
+    { name: "Cardigan", description: "Tejido de punto acanalado para punos, cuellos y prendas.", status: "Activo", color: "", serial: "" },
+    { name: "Pique", description: "Tejido con textura de relieve ideal para polos y uniformes.", status: "Activo", color: "", serial: "" },
+    { name: "Wipers", description: "Trapos y recortes textiles industriales por peso o fardo.", status: "Activo", color: "", serial: "" },
+  ],
+  unidades: [
+    { name: "Metro", description: "Unidad lineal de longitud textil.", status: "Activo", color: "", serial: "" },
+    { name: "Rollo", description: "Presentacion en rollo completo de fabrica.", status: "Activo", color: "", serial: "" },
+    { name: "Yarda", description: "Unidad lineal anglosajona de tela.", status: "Activo", color: "", serial: "" },
+    { name: "Kilogramo", description: "Unidad de peso en kilogramos (kg).", status: "Activo", color: "", serial: "" },
+    { name: "Pieza", description: "Unidad individual por pieza o prenda.", status: "Activo", color: "", serial: "" },
+    { name: "Libra", description: "Unidad de peso en libras (lb).", status: "Activo", color: "", serial: "" },
+  ],
+  colores: [],
+};
+
 async function syncCatalog(catalogKey) {
   try {
     const dataset = await window.gestionUserDb.getDataset("inventarios", catalogKey);
-    if (dataset.initialized && Array.isArray(dataset.rows)) {
+    if (dataset.initialized && Array.isArray(dataset.rows) && dataset.rows.length > 0) {
       catalogData[catalogKey].rows = deserializeCatalogRows(dataset.rows);
     } else {
-      catalogData[catalogKey].rows = [];
+      catalogData[catalogKey].rows = (DEFAULT_CATALOG_ROWS[catalogKey] || []).map((item) => ({ ...item }));
     }
     if (activeCatalog === catalogKey) renderRows();
   } catch (error) {

@@ -208,6 +208,18 @@ function invoiceStatusFor(paymentMethod) {
   return paymentMethod === "Credito autorizado" ? "Pendiente" : "Pagada";
 }
 
+function isNewProductRow(row) {
+  return Array.isArray(row) && row.length >= 9 && /^(activo|inactivo|bajo minimo)/i.test(String(row[7] || ""));
+}
+
+function productStatusFromRow(row) {
+  return String(isNewProductRow(row) ? row[7] : row[6] || "");
+}
+
+function productPriceFromRow(row) {
+  return round2(parseNumber(isNewProductRow(row) ? row[4] : row[5]));
+}
+
 // Aplica cambios de existencia y agrega lineas al Kardex. deltas: [{ code, quantity }] donde
 // quantity > 0 es salida de inventario y quantity < 0 es devolucion (entrada).
 function applyStockDeltas(productRows, kardexRows, deltas, { folio, movementOut, movementIn, dateLabel, company }) {
@@ -218,9 +230,19 @@ function applyStockDeltas(productRows, kardexRows, deltas, { folio, movementOut,
     if (index < 0) continue; // Producto eliminado del catalogo: la nota conserva el dato historico.
     const row = [...productRows[index]];
     const unit = unitShort(row[3]);
-    const newQuantity = Math.round((parseNumber(row[4]) - delta.quantity) * 1000) / 1000;
-    row[4] = formatQuantity(newQuantity);
-    productRows[index] = row;
+    const newFormat = isNewProductRow(row);
+    let balanceLabel = "-";
+    if (!newFormat) {
+      const newQuantity = Math.round((parseNumber(row[4]) - delta.quantity) * 1000) / 1000;
+      row[4] = formatQuantity(newQuantity);
+      productRows[index] = row;
+      balanceLabel = `${formatQuantity(newQuantity)} ${unit}`.trim();
+    } else {
+      const prevKardex = kardexRows.find((k) => String(k?.[1] || "").startsWith(`${row[0]} -`) || String(k?.[1] || "") === row[0]);
+      const prevBalance = prevKardex ? parseNumber(prevKardex[6]) : 0;
+      const nextBalance = Math.round((prevBalance - delta.quantity) * 1000) / 1000;
+      balanceLabel = `${formatQuantity(nextBalance)} ${unit}`.trim();
+    }
     const quantityLabel = `${formatQuantity(Math.abs(delta.quantity))} ${unit}`.trim();
     newKardex.push([
       dateLabel,
@@ -229,7 +251,7 @@ function applyStockDeltas(productRows, kardexRows, deltas, { folio, movementOut,
       delta.quantity > 0 ? movementOut : movementIn,
       delta.quantity > 0 ? "-" : quantityLabel,
       delta.quantity > 0 ? quantityLabel : "-",
-      `${formatQuantity(newQuantity)} ${unit}`.trim(),
+      balanceLabel,
       formatMoney(delta.price || 0, company),
     ]);
   }
@@ -322,8 +344,8 @@ async function createSalesNote(user, body = {}, ipAddress = "local") {
       const index = findProductIndex(productRows, item.code);
       if (index < 0) throw httpError(`El producto ${item.code} ya no existe en Inventarios. Actualiza la pantalla.`);
       const row = productRows[index];
-      if (/inactivo/i.test(String(row[6] || ""))) throw httpError(`El producto ${row[1]} esta inactivo y no se puede vender.`);
-      const price = round2(parseNumber(row[5]));
+      if (/inactivo/i.test(productStatusFromRow(row))) throw httpError(`El producto ${row[1]} esta inactivo y no se puede vender.`);
+      const price = productPriceFromRow(row);
       return {
         code: item.code,
         name: String(row[1] || ""),
@@ -360,7 +382,7 @@ async function createSalesNote(user, body = {}, ipAddress = "local") {
     const [saved] = await connection.query("SELECT * FROM sales_notes WHERE company_id = ? AND folio = ? LIMIT 1", [companyId, folio]);
     const negative = items
       .map((item) => productRows[findProductIndex(productRows, item.code)])
-      .filter((row) => row && parseNumber(row[4]) < 0)
+      .filter((row) => row && !isNewProductRow(row) && parseNumber(row[4]) < 0)
       .map((row) => row[1]);
     return { ...publicNote(saved[0], []), stockWarnings: negative };
   });
@@ -401,7 +423,7 @@ async function correctSalesNote(user, id, body = {}, ipAddress = "local") {
       const index = findProductIndex(productRows, item.code);
       if (!previous && index < 0) throw httpError(`El producto ${item.code} no existe en Inventarios.`);
       const row = index >= 0 ? productRows[index] : null;
-      const price = round2(item.price ?? previous?.price ?? parseNumber(row?.[5]));
+      const price = round2(item.price ?? previous?.price ?? (row ? productPriceFromRow(row) : 0));
       return {
         code: item.code,
         name: previous?.name || String(row?.[1] || ""),

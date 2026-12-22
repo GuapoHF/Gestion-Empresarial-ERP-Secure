@@ -3,6 +3,7 @@ const ROLE_MODULES = Object.freeze({
   Compras: ["compras", "inventarios", "ayuda"],
   Ventas: ["ventas", "pos", "ayuda"],
   Inventarios: ["inventarios", "compras", "ayuda"],
+  Produccion: ["inventarios", "ayuda"],
   Contabilidad: ["contabilidad", "costos", "reportes", "ayuda"],
   Finanzas: ["contabilidad", "costos", "reportes", "pos", "ayuda"],
   Empleado: ["ayuda"],
@@ -10,7 +11,7 @@ const ROLE_MODULES = Object.freeze({
 
 const MODULE_VIEWS_MAP = Object.freeze({
   inventarios: ["productos", "kardex", "almacenes", "lotes", "comparativo"],
-  compras: ["proveedores", "requisiciones", "ordenes", "recepciones", "pagos"],
+  compras: ["proveedores", "requisiciones", "recepciones", "pagos"],
   ventas: ["clientes", "cotizaciones", "pedidos", "facturas", "cobranza", "pos", "notas"],
   contabilidad: ["movimientos", "bancos", "estados"],
   costos: ["hojas", "margenes"],
@@ -25,6 +26,13 @@ const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     costos: { actions: [true, true, true, true], views: [...MODULE_VIEWS_MAP.costos] },
   },
   Inventarios: {
+    inventarios: { actions: [true, true, true, false], views: [...MODULE_VIEWS_MAP.inventarios] },
+    compras: { actions: [false, false, false, false], views: [] },
+    ventas: { actions: [false, false, false, false], views: [] },
+    contabilidad: { actions: [false, false, false, false], views: [] },
+    costos: { actions: [false, false, false, false], views: [] },
+  },
+  Produccion: {
     inventarios: { actions: [true, true, true, false], views: [...MODULE_VIEWS_MAP.inventarios] },
     compras: { actions: [false, false, false, false], views: [] },
     ventas: { actions: [false, false, false, false], views: [] },

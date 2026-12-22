@@ -76,7 +76,7 @@
                   <label for="gender">Sexo</label>
                   <select id="gender" name="gender"><option>Femenino</option><option>Masculino</option><option selected>No especificado</option></select>
                 </div>
-                <div class="field" id="employee-company-field" hidden><label for="employee-company">Empresa</label><select id="employee-company" name="companyId"></select></div>
+                <div class="field" id="employee-company-field"><label for="employee-company">Empresa</label><select id="employee-company" name="companyId" disabled></select></div>
               </div>
             </section>
 
@@ -108,7 +108,11 @@
                 </div>
                 <div class="field">
                   <label for="role">Area Operativa</label>
-                  <select id="role" name="systemRole"><option>Empleado</option><option>Inventarios</option><option>Ventas</option><option>Compras</option><option>Contabilidad</option></select>
+                  <select id="role" name="systemRole"><option>Empleado</option><option>Inventarios</option><option>Produccion</option><option>Ventas</option><option>Compras</option><option>Contabilidad</option></select>
+                </div>
+                <div class="field">
+                  <label for="employmentType">Tipo de Empleado</label>
+                  <select id="employmentType" name="employmentType"><option value="Permanente">Permanente</option><option value="Eventual">Eventual</option></select>
                 </div>
               </div>
               <p class="input-error" id="employee-form-error" role="alert" hidden></p>

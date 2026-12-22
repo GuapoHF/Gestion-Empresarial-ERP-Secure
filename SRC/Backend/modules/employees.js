@@ -5,7 +5,8 @@ const { assertAllowedFields, httpError, parsePagination } = require("../config/v
 const { blindIndex, decryptField, encryptField } = require("../config/crypto-fields");
 const { logSecurityEvent } = require("../config/audit");
 
-const EMPLOYEE_ROLES = ["Empleado", "Ventas", "Compras", "Inventarios", "Contabilidad"];
+const EMPLOYEE_ROLES = ["Empleado", "Ventas", "Compras", "Inventarios", "Produccion", "Contabilidad"];
+const EMPLOYMENT_TYPES = ["Permanente", "Eventual"];
 const GENDERS = ["Femenino", "Masculino", "No especificado"];
 const ALLOWED_EMPLOYEE_FIELDS = [
   "companyId",
@@ -22,14 +23,15 @@ const ALLOWED_EMPLOYEE_FIELDS = [
   "position",
   "branch",
   "systemRole",
+  "employmentType",
   "permissions",
 ];
 
 const EMPLOYEE_COLUMNS = `
   e.id, e.company_id, e.first_name, e.last_name, e.second_last_name, e.email,
   e.birth_date, e.birth_place, e.gender, e.identity_number, e.tax_number,
-  e.social_security_number, e.position, e.branch, e.system_role, e.permissions_json,
-  e.status, e.created_at, e.updated_at, c.name company_name
+  e.social_security_number, e.position, e.branch, e.system_role, e.employment_type,
+  e.permissions_json, e.status, e.created_at, e.updated_at, c.name company_name
 `;
 
 function resolveCompanyId(user, requestedCompanyId) {
@@ -63,6 +65,7 @@ function publicEmployee(row) {
     position: row.position,
     branch: row.branch,
     systemRole: row.system_role,
+    employmentType: row.employment_type || "Permanente",
     permissions: normalizePermissions(row.permissions_json, row.system_role),
     status: row.status,
     createdAt: row.created_at,
@@ -86,6 +89,7 @@ function validateEmployee(body, countryCode) {
   const branch = cleanText(body.branch);
   const gender = cleanText(body.gender) || "No especificado";
   const systemRole = cleanText(body.systemRole) || "Empleado";
+  const employmentType = cleanText(body.employmentType) || "Permanente";
   const identityNumber = normalizeDocument(body.identityNumber);
   const taxNumber = normalizeDocument(body.taxNumber);
   const socialSecurityNumber = normalizeDocument(body.socialSecurityNumber);
@@ -97,6 +101,7 @@ function validateEmployee(body, countryCode) {
   }
   if (!GENDERS.includes(gender)) throw new Error("Selecciona una opcion valida para sexo.");
   if (!EMPLOYEE_ROLES.includes(systemRole)) throw new Error("Selecciona un area operativa valida.");
+  if (!EMPLOYMENT_TYPES.includes(employmentType)) throw new Error("Selecciona un tipo de empleado valido (Permanente o Eventual).");
   if (position.length > 120 || branch.length > 120 || birthPlace.length > 120) throw new Error("Uno de los textos excede la longitud permitida.");
 
   let birthDate = null;
@@ -140,6 +145,7 @@ function validateEmployee(body, countryCode) {
     position,
     branch,
     systemRole,
+    employmentType,
     permissions: normalizePermissions(body.permissions, systemRole),
   };
 }
@@ -167,6 +173,7 @@ async function ensureEmployeesTable() {
         position VARCHAR(120) NOT NULL,
         branch VARCHAR(120) NOT NULL,
         system_role VARCHAR(40) NOT NULL DEFAULT 'Empleado',
+        employment_type VARCHAR(30) NOT NULL DEFAULT 'Permanente',
         status VARCHAR(30) NOT NULL DEFAULT 'Activo',
         created_by INT NULL,
         deleted_by INT NULL,
@@ -178,6 +185,7 @@ async function ensureEmployeesTable() {
       )`);
       await pool.query("ALTER TABLE employees ADD COLUMN IF NOT EXISTS identity_blind_index VARCHAR(100) NULL").catch(() => {});
       await pool.query("ALTER TABLE employees ADD COLUMN IF NOT EXISTS permissions_json TEXT NULL").catch(() => {});
+      await pool.query("ALTER TABLE employees ADD COLUMN IF NOT EXISTS employment_type VARCHAR(30) NOT NULL DEFAULT 'Permanente'").catch(() => {});
       await pool.query("ALTER TABLE employees ALTER COLUMN identity_number TYPE VARCHAR(255)").catch(() => {});
       await pool.query("ALTER TABLE employees ALTER COLUMN tax_number TYPE VARCHAR(255)").catch(() => {});
       await pool.query("ALTER TABLE employees ALTER COLUMN social_security_number TYPE VARCHAR(255)").catch(() => {});
@@ -310,8 +318,8 @@ async function createEmployee(user, body, ipAddress = "local") {
     const [result] = await pool.query(
       `INSERT INTO employees
        (company_id, first_name, last_name, second_last_name, email, birth_date, birth_place, gender, identity_number,
-        tax_number, social_security_number, identity_blind_index, position, branch, system_role, permissions_json, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        tax_number, social_security_number, identity_blind_index, position, branch, system_role, employment_type, permissions_json, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         companyId,
         valid.firstName,
@@ -328,6 +336,7 @@ async function createEmployee(user, body, ipAddress = "local") {
         valid.position,
         valid.branch,
         valid.systemRole,
+        valid.employmentType,
         JSON.stringify(valid.permissions),
         user.id,
       ]
@@ -362,7 +371,7 @@ async function updateEmployee(user, id, body, ipAddress = "local") {
     await pool.query(
       `UPDATE employees SET first_name = ?, last_name = ?, second_last_name = ?, email = ?, birth_date = ?, birth_place = ?,
        gender = ?, identity_number = ?, tax_number = ?, social_security_number = ?, identity_blind_index = ?,
-       position = ?, branch = ?, system_role = ?, permissions_json = ?, updated_at = CURRENT_TIMESTAMP
+       position = ?, branch = ?, system_role = ?, employment_type = ?, permissions_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND company_id = ? AND status <> 'Eliminado'`,
       [
         valid.firstName,
@@ -379,6 +388,7 @@ async function updateEmployee(user, id, body, ipAddress = "local") {
         valid.position,
         valid.branch,
         valid.systemRole,
+        valid.employmentType,
         JSON.stringify(valid.permissions),
         Number(id),
         current.companyId,

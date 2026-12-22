@@ -53,7 +53,22 @@ function formatQuantity(value) {
   return String(rounded);
 }
 
-const UNIT_SHORT = { metro: "m", metros: "m", rollo: "rollos", rollos: "rollos", yarda: "yd", yardas: "yd", kilogramo: "kg", kilogramos: "kg" };
+const UNIT_SHORT = {
+  metro: "m",
+  metros: "m",
+  rollo: "rollos",
+  rollos: "rollos",
+  yarda: "yd",
+  yardas: "yd",
+  kilogramo: "kg",
+  kilogramos: "kg",
+  kilo: "kg",
+  kilos: "kg",
+  pieza: "pza",
+  piezas: "pza",
+  libra: "lb",
+  libras: "lb",
+};
 
 function unitShort(unit) {
   const key = String(unit || "").trim().toLowerCase();

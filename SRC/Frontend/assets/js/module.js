@@ -123,8 +123,16 @@ function normalizeDatasetRows(moduleKey, viewKey, datasetRows) {
   if (!Array.isArray(datasetRows)) return [];
   if (moduleKey === "inventarios" && viewKey === "productos") {
     return datasetRows.map((row) => {
+      if (!Array.isArray(row)) return row;
       if (row.length === 13) {
-        return [row[0], row[1], row[3], row[5], row[6], row[7], row[11], row[12]];
+        return [row[0], row[1], row[3], row[5], row[7], row[7], row[7], row[11], row[12]];
+      }
+      // Legacy 7/8-col format: [code, name, cat, unit, stock, unitPrice, status, (serial)]
+      if ((row.length === 7 || row.length === 8) && /^(activo|inactivo|bajo minimo)/i.test(String(row[6] || ""))) {
+        const price = row[5] || "L 0";
+        const base = [row[0], row[1], row[2], row[3], price, price, price, row[6]];
+        if (row.length === 8) base.push(row[7]);
+        return base;
       }
       return row;
     });
@@ -218,7 +226,7 @@ async function saveRows() {
 async function syncDataset() {
   try {
     const dataset = await window.gestionUserDb.getDataset(currentKey, currentViewKey, activeCompanyId());
-    if (dataset.initialized && Array.isArray(dataset.rows)) {
+    if (dataset.initialized && Array.isArray(dataset.rows) && dataset.rows.length > 0) {
       const withPending = window.gestionOffline
         ? window.gestionOffline.overlayPending(dataset.rows, activeCompanyId(), currentKey, currentViewKey)
         : dataset.rows;
@@ -227,22 +235,37 @@ async function syncDataset() {
         const saved = await window.gestionUserDb.saveDataset(currentKey, currentViewKey, rows, activeCompanyId());
         rows = rowsWithSerialPlaceholder(normalizeDatasetRows(currentKey, currentViewKey, saved.rows));
       }
+    } else if (currentKey === "inventarios" && currentViewKey === "almacenes" && Array.isArray(currentView.rows) && currentView.rows.length) {
+      const defaults = currentView.rows.map((r) => [...r.map((cell) => localizeBusinessText(cell)), "Asignando..."]);
+      try {
+        const saved = await window.gestionUserDb.saveDataset(currentKey, currentViewKey, defaults, activeCompanyId());
+        rows = rowsWithSerialPlaceholder(saved.rows);
+      } catch {
+        rows = rowsWithSerialPlaceholder(defaults);
+      }
     } else {
       rows = window.gestionOffline ? window.gestionOffline.overlayPending([], activeCompanyId(), currentKey, currentViewKey) : [];
     }
     localStorage.setItem(storageKey, JSON.stringify(rows));
 
+    const extraPreloads = [];
+    if (currentKey === "inventarios" && currentViewKey === "productos") {
+      extraPreloads.push(["inventarios", "categorias"], ["inventarios", "unidades"], ["inventarios", "kardex"]);
+    }
     if (typeof currentView.metrics === "string") {
-      const relatedDatasets = metricDependencies(currentView.metrics).filter(
-        ([moduleKey, viewKey]) => moduleKey !== currentKey || viewKey !== currentViewKey
-      );
+      metricDependencies(currentView.metrics).forEach(([m, v]) => {
+        if (m !== currentKey || v !== currentViewKey) extraPreloads.push([m, v]);
+      });
+    }
+    if (extraPreloads.length) {
       await Promise.all(
-        relatedDatasets.map(async ([moduleKey, viewKey]) => {
+        extraPreloads.map(async ([moduleKey, viewKey]) => {
           try {
             const related = await window.gestionUserDb.getDataset(moduleKey, viewKey, activeCompanyId());
-            const cleanRelated = related.initialized && Array.isArray(related.rows)
-              ? normalizeDatasetRows(moduleKey, viewKey, related.rows)
-              : [];
+            const cleanRelated =
+              related.initialized && Array.isArray(related.rows)
+                ? normalizeDatasetRows(moduleKey, viewKey, related.rows)
+                : [];
             localStorage.setItem(rowsStorageKey(moduleKey, viewKey), JSON.stringify(cleanRelated));
           } catch (error) {
             // Conserva copia local en caso de error de red puntual.
@@ -323,15 +346,14 @@ function moduleRows(moduleKey, viewKey) {
 function metricDependencies(metricType) {
   const dependencies = {
     "purchase-suppliers": [["compras", "proveedores"], ["compras", "pagos"]],
-    "purchase-orders": [["compras", "proveedores"], ["compras", "ordenes"], ["compras", "recepciones"]],
     "purchase-payables": [["compras", "pagos"]],
     "sales-clients": [["ventas", "clientes"], ["ventas", "cobranza"]],
     "sales-invoices": [["ventas", "clientes"], ["ventas", "pedidos"], ["ventas", "facturas"]],
     "sales-receivables": [["ventas", "cobranza"]],
-    "inventory-products": [["inventarios", "productos"], ["inventarios", "almacenes"]],
+    "inventory-products": [["inventarios", "productos"], ["inventarios", "almacenes"], ["inventarios", "kardex"]],
     "accounting-summary": [["contabilidad", "bancos"], ["contabilidad", "movimientos"], ["ventas", "cobranza"], ["compras", "pagos"]],
     "cost-analysis": [["costos", "hojas"], ["costos", "margenes"], ["inventarios", "productos"]],
-    "global-reports": [["ventas", "facturas"], ["inventarios", "productos"], ["compras", "ordenes"], ["contabilidad", "movimientos"]],
+    "global-reports": [["ventas", "facturas"], ["inventarios", "productos"], ["inventarios", "kardex"], ["compras", "recepciones"], ["contabilidad", "movimientos"]],
   };
   return dependencies[metricType] || [];
 }
@@ -349,20 +371,18 @@ function totalAt(data, index) {
 }
 
 function operationalMetrics(metricType) {
-  const u = activeUser();
   if (metricType === "inventory-products") {
     const products = moduleRows("inventarios", "productos");
     const warehouses = moduleRows("inventarios", "almacenes").filter((row) => /activo/i.test(row[6]));
-    const active = products.filter((row) => /activo/i.test(row[6]));
-    const lowStock = products.filter((row) => /bajo minimo|existencia negativa/i.test(row[6]));
-    const stock = totalAt(products.filter((row) => !/inactivo/i.test(row[6])), 4);
-    const negativeStock = products.filter((row) => numericValue(row[4]) < 0);
+    const kardex = moduleRows("inventarios", "kardex");
+    const active = products.filter((row) => /activo/i.test(row[7] || row[6]));
+    const lowStock = products.filter((row) => /bajo minimo/i.test(row[7] || row[6]));
     const categories = new Set(active.map((row) => row[2]).filter(Boolean)).size;
     return [
-      ["Productos activos", String(active.length), `${categories} categorias textiles`],
-      ["Existencia total", `${stock.toLocaleString(u.locale || "es-HN")} unid.`, `En ${warehouses.length} almacenes activos`],
+      ["Productos activos", String(active.length), `${categories} categorias / materiales`],
+      ["Almacenes activos", String(warehouses.length || 3), "Recepcion, Produccion y General"],
+      ["Movimientos Kardex", String(kardex.length), "Existencias consultables en Kardex"],
       ["Bajo minimo", String(lowStock.length), "Requieren abastecimiento"],
-      ["Existencia negativa", String(negativeStock.length), negativeStock.length ? "Requiere regularizacion" : "Inventario regularizado"],
     ];
   }
 
@@ -397,12 +417,12 @@ function operationalMetrics(metricType) {
   if (metricType === "global-reports") {
     const invoices = moduleRows("ventas", "facturas");
     const products = moduleRows("inventarios", "productos");
-    const orders = moduleRows("compras", "ordenes");
+    const receipts = moduleRows("compras", "recepciones");
     return [
-      ["Reportes disponibles", String(reports.length), "Listos para descarga en CSV"],
+      ["Reportes disponibles", String(reports.length), "Ver en pantalla o descargar CSV"],
       ["Facturas emitidas", String(invoices.length), "En Ventas"],
       ["Telas en catalogo", String(products.length), "En Inventarios"],
-      ["Ordenes de compra", String(orders.length), "En Compras"],
+      ["Recepciones de compra", String(receipts.length), "En Compras"],
     ];
   }
   return [];
@@ -456,13 +476,8 @@ function salesMetrics(metricType) {
 
 function purchaseMetrics(metricType) {
   const suppliers = purchaseRows("proveedores");
-  const orders = purchaseRows("ordenes");
-  const receipts = purchaseRows("recepciones");
   const payables = purchaseRows("pagos");
   const activeSuppliers = suppliers.filter((row) => String(row[6]).toLowerCase() === "activo");
-  const openOrders = orders.filter((row) => !/recibida|cancelada/i.test(row[5]));
-  const inTransit = orders.filter((row) => /transito/i.test(row[5]));
-  const validReceipts = receipts.filter((row) => /validada/i.test(row[6]));
   const fmtCurrency = (value) => currency(Math.round(value), 0);
 
   if (metricType === "purchase-suppliers") {
@@ -471,14 +486,6 @@ function purchaseMetrics(metricType) {
       ["Credito autorizado", fmtCurrency(suppliers.reduce((total, row) => total + numericValue(row[4]), 0)), `${suppliers.filter((row) => numericValue(row[4]) > 0).length} lineas autorizadas`],
       ["Con saldo abierto", String(new Set(payables.filter((row) => !/pagado/i.test(row[6]) && numericValue(row[4]) > 0).map((row) => row[1])).size), "Proveedores con saldo por pagar"],
       ["Saldo acumulado", fmtCurrency(payables.filter((row) => !/pagado/i.test(row[6])).reduce((total, row) => total + numericValue(row[4]), 0)), "En cuentas por pagar abiertas"],
-    ];
-  }
-  if (metricType === "purchase-orders") {
-    return [
-      ["Ordenes abiertas", String(openOrders.length), `${openOrders.filter((row) => /pendiente|borrador/i.test(row[5])).length} en gestion`],
-      ["En transito", fmtCurrency(inTransit.reduce((total, row) => total + numericValue(row[4]), 0)), `${inTransit.length} ordenes en camino`],
-      ["Proveedores activos", String(activeSuppliers.length), `${suppliers.length} proveedores registrados`],
-      ["Recepciones conformes", `${receipts.length ? Math.round((validReceipts.length / receipts.length) * 100) : 0}%`, `${validReceipts.length} de ${receipts.length} recepciones validadas`],
     ];
   }
   if (metricType === "purchase-payables") {
@@ -547,17 +554,13 @@ function filteredRows() {
   const status = filterInput.value;
   const statusIndex = Number.isInteger(currentView.statusIndex) ? currentView.statusIndex : -1;
   const category = document.querySelector("#inventory-category-filter")?.value || "";
-  const stock = document.querySelector("#inventory-stock-filter")?.value || "";
   return rows
     .map((row, index) => ({ row, index }))
     .filter(({ row }) => {
-      const quantity = currentKey === "inventarios" && currentViewKey === "productos" ? numericValue(row[4]) : 0;
-      const matchesStock = !stock || (stock === "negative" ? quantity < 0 : stock === "positive" ? quantity > 0 : quantity === 0);
       return (
         row.join(" ").toLowerCase().includes(term) &&
         (!status || row[statusIndex] === status) &&
-        (!category || row[2] === category) &&
-        matchesStock
+        (!category || row[2] === category)
       );
     });
 }
@@ -625,11 +628,10 @@ function renderFilterOptions() {
     if (!categorySelect) {
       filterControl.insertAdjacentHTML(
         "afterend",
-        `<label class="module-filter"><span>Categoria</span><select id="inventory-category-filter"><option value="">Todas</option></select></label><label class="module-filter"><span>Existencia</span><select id="inventory-stock-filter"><option value="">Todas</option><option value="positive">Positiva</option><option value="zero">En cero</option><option value="negative">Negativa</option></select></label><a class="secondary-action" href="./registrar-ingreso.html">+ Costear lote</a><button class="secondary-action inventory-export" id="inventory-export" type="button">Exportar a Excel</button>`
+        `<label class="module-filter"><span>Categoria</span><select id="inventory-category-filter"><option value="">Todas</option></select></label><a class="secondary-action" href="./modulo.html?modulo=inventarios&vista=kardex">Ver existencias en Kardex</a><a class="secondary-action" href="./registrar-ingreso.html">+ Costear lote</a><button class="secondary-action inventory-export" id="inventory-export" type="button">Exportar a Excel</button>`
       );
       categorySelect = document.querySelector("#inventory-category-filter");
       categorySelect.addEventListener("change", renderTable);
-      document.querySelector("#inventory-stock-filter").addEventListener("change", renderTable);
       document.querySelector("#inventory-export").addEventListener("click", exportInventory);
     }
     const previousCat = categorySelect.value;
@@ -669,16 +671,128 @@ function handleStoredRowsChange(event) {
   }
 }
 
+const REPORT_SOURCES = [
+  ["ventas", "facturas"],
+  ["inventarios", "productos"],
+  ["inventarios", "kardex"],
+  ["compras", "recepciones"],
+  ["costos", "hojas"],
+  ["ventas", "cobranza"],
+  ["contabilidad", "movimientos"],
+];
+
 function renderReports() {
   toolbar.hidden = true;
   view.innerHTML = `<div class="report-grid">${reports
     .map(
       ([title, description], index) =>
-        `<article class="report-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}</p><div><small>CSV consolidado (${escapeHtml(
+        `<article class="report-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}</p><div><small>${escapeHtml(
           activeUser().company || "Empresa activa"
-        )})</small><button type="button" data-report="${index}">Descargar CSV</button></div></article>`
+        )}</small><span class="report-card-actions"><button type="button" class="report-screen-btn" data-report-view="${index}">Ver en pantalla</button><button type="button" data-report="${index}">Descargar CSV</button></span></div></article>`
     )
-    .join("")}</div>`;
+    .join("")}</div><section id="report-screen-viewer" class="report-screen-viewer" hidden></section>`;
+}
+
+async function openReportScreen(index = 0) {
+  const viewer = document.querySelector("#report-screen-viewer");
+  if (!viewer) return;
+  const [targetModule, targetView] = REPORT_SOURCES[index] || ["ventas", "facturas"];
+  const viewDef = modules[targetModule]?.views?.[targetView] || {};
+  const title = reports[index]?.[0] || viewDef.label || "Reporte";
+
+  viewer.hidden = false;
+  viewer.innerHTML = `<div class="report-viewer-header"><div><h2>${escapeHtml(title)}</h2><p>Cargando datos de ${escapeHtml(
+    activeUser().company || "la empresa activa"
+  )}...</p></div></div>`;
+  viewer.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  let datasetRows = moduleRows(targetModule, targetView);
+  let extraSummaryHtml = "";
+  try {
+    const remote = await window.gestionUserDb.getDataset(targetModule, targetView, activeCompanyId());
+    if (remote.initialized && Array.isArray(remote.rows)) {
+      datasetRows = normalizeDatasetRows(targetModule, targetView, remote.rows);
+      localStorage.setItem(rowsStorageKey(targetModule, targetView), JSON.stringify(datasetRows));
+    }
+    if (targetModule === "ventas" && targetView === "facturas") {
+      const docRes = await window.gestionUserDb.listDocuments({ kind: "sales_invoice", limit: 500 }, activeCompanyId()).catch(() => null);
+      if (docRes?.summary?.byType) {
+        const byType = docRes.summary.byType;
+        extraSummaryHtml = `<div class="report-viewer-kpis">
+          <div><span>Factura local</span><strong>${currency(byType["Factura local"]?.total || 0, 2)}</strong><small>${byType["Factura local"]?.count || 0} facturas</small></div>
+          <div><span>Transito interno</span><strong>${currency(byType["Factura de transito interno"]?.total || 0, 2)}</strong><small>${byType["Factura de transito interno"]?.count || 0} facturas</small></div>
+          <div><span>Exportacion</span><strong>${currency(byType["Factura de exportacion"]?.total || 0, 2)}</strong><small>${byType["Factura de exportacion"]?.count || 0} facturas</small></div>
+          <div><span>Total acumulado</span><strong>${currency(docRes.summary.grandTotal || 0, 2)}</strong><small>${docRes.summary.activeCount || 0} vigentes</small></div>
+        </div>`;
+      }
+    } else if (targetModule === "compras" && targetView === "recepciones") {
+      const docRes = await window.gestionUserDb.listDocuments({ kind: "purchase_receipt", limit: 500 }, activeCompanyId()).catch(() => null);
+      if (docRes?.summary) {
+        extraSummaryHtml = `<div class="report-viewer-kpis">
+          <div><span>Entradas</span><strong>${docRes.summary.totalCount || 0}</strong><small>${docRes.summary.totalItems || 0} articulos</small></div>
+          <div><span>Monto total</span><strong>${currency(docRes.summary.grandTotal || 0, 2)}</strong><small>Recepciones registradas</small></div>
+          <div><span>Total Libras</span><strong>${Number(docRes.summary.totalLbs || 0).toLocaleString(activeUser().locale || "es-HN", { maximumFractionDigits: 3 })} lb</strong><small>Peso acumulado</small></div>
+          <div><span>Total Kilos</span><strong>${Number(docRes.summary.totalKg || 0).toLocaleString(activeUser().locale || "es-HN", { maximumFractionDigits: 3 })} kg</strong><small>Peso acumulado</small></div>
+        </div>`;
+      }
+    }
+  } catch {
+    // fallback a copia local
+  }
+
+  const headers = [...(viewDef.columns || ["Columna"])];
+  if (headers.at(-1) === "Acciones") {
+    headers.splice(-1, 0, "No. de serie");
+    headers.pop();
+  }
+
+  const drawReportTable = (term = "") => {
+    const q = term.trim().toLowerCase();
+    const filtered = datasetRows.filter((r) => !q || r.join(" ").toLowerCase().includes(q));
+    const tableBody = filtered.length
+      ? filtered
+          .map((row) => {
+            const cells = headers.map((_, idx) => `<td>${escapeHtml(localizeBusinessText(row[idx] ?? "-"))}</td>`).join("");
+            return `<tr>${cells}</tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="${headers.length}" class="report-empty-cell">No hay registros para mostrar en este reporte.</td></tr>`;
+    const tbody = viewer.querySelector("#report-screen-tbody");
+    if (tbody) tbody.innerHTML = tableBody;
+    const countEl = viewer.querySelector("#report-screen-count");
+    if (countEl) countEl.textContent = `${filtered.length} registro(s)`;
+  };
+
+  viewer.innerHTML = `
+    <div class="report-viewer-header">
+      <div>
+        <h2>${escapeHtml(title)}</h2>
+        <p>${escapeHtml(activeUser().company || "Empresa activa")} · <span id="report-screen-count">${datasetRows.length} registro(s)</span></p>
+      </div>
+      <div class="report-viewer-actions">
+        <label class="search-control report-viewer-search">
+          <img src="./assets/icons/inventory-search.svg" alt="" />
+          <input id="report-screen-search" type="search" placeholder="Filtrar en pantalla..." />
+        </label>
+        <button type="button" class="secondary-action" id="report-screen-print">Imprimir</button>
+        <button type="button" class="secondary-action" data-report="${index}">Descargar CSV</button>
+        <button type="button" class="secondary-action" id="report-screen-close">Cerrar</button>
+      </div>
+    </div>
+    ${extraSummaryHtml}
+    <div class="report-screen-table-wrap">
+      <table class="report-screen-table">
+        <thead><tr>${headers.map((h) => `<th>${escapeHtml(localizeBusinessText(h))}</th>`).join("")}</tr></thead>
+        <tbody id="report-screen-tbody"></tbody>
+      </table>
+    </div>`;
+
+  drawReportTable("");
+  viewer.querySelector("#report-screen-search")?.addEventListener("input", (e) => drawReportTable(e.target.value));
+  viewer.querySelector("#report-screen-close")?.addEventListener("click", () => {
+    viewer.hidden = true;
+  });
+  viewer.querySelector("#report-screen-print")?.addEventListener("click", () => window.print());
 }
 
 function guideHref(moduleKey, viewKey) {
@@ -714,15 +828,31 @@ function renderGuides() {
 function getPosProducts() {
   const inventoryRows = moduleRows("inventarios", "productos");
   if (!inventoryRows.length) return [];
+  const unitLabel = (raw) => {
+    const u = String(raw || "Metro").toLowerCase();
+    if (u.startsWith("rollo")) return "rollo";
+    if (u.startsWith("pieza")) return "pza";
+    if (u.startsWith("libra")) return "lb";
+    if (u.startsWith("kilo")) return "kg";
+    if (u.startsWith("yarda")) return "yd";
+    return "m";
+  };
   return inventoryRows
-    .filter((row) => !/inactivo/i.test(String(row[6] || "")))
-    .map((row) => ({
-      id: String(row[0] || "TELA-0001"),
-      name: String(row[1] || "Tela comercial"),
-      stock: `${row[4] || "0"} ${String(row[3] || "m").toLowerCase()}`,
-      price: Math.max(0.01, numericValue(row[5]) || 1),
-      unit: String(row[3] || "Metro").toLowerCase().startsWith("rollo") ? "rollo" : "m",
-    }));
+    .filter((row) => {
+      const isNew = row.length >= 9 && /^(activo|inactivo|bajo minimo)/i.test(String(row[7] || ""));
+      return !/inactivo/i.test(String(isNew ? row[7] : row[6] || ""));
+    })
+    .map((row) => {
+      const isNew = row.length >= 9 && /^(activo|inactivo|bajo minimo)/i.test(String(row[7] || ""));
+      const priceVal = numericValue(isNew ? row[4] : row[5]);
+      return {
+        id: String(row[0] || "TELA-0001"),
+        name: String(row[1] || "Tela comercial"),
+        stock: isNew ? `Ver en Kardex (${row[3] || "Metro"})` : `${row[4] || "0"} ${String(row[3] || "m").toLowerCase()}`,
+        price: Math.max(0.01, priceVal || 1),
+        unit: unitLabel(row[3]),
+      };
+    });
 }
 
 function money(value) {
@@ -991,12 +1121,61 @@ function normalizeInputValue(value, type) {
   return match && months[match[2]] ? `${match[3]}-${months[match[2]]}-${match[1].padStart(2, "0")}` : "";
 }
 
+function getMergedCatalogOptions(catalogKey, defaults = []) {
+  const catalogRows = moduleRows("inventarios", catalogKey);
+  const custom = catalogRows
+    .filter((r) => Array.isArray(r) && r[0] && r[2] !== "Inactivo")
+    .map((r) => String(r[0]).trim())
+    .filter(Boolean);
+  return [...new Set([...defaults, ...custom])];
+}
+
+async function addQuickMaterial(materialName) {
+  const clean = String(materialName || "").trim();
+  if (!clean) return false;
+  const current = moduleRows("inventarios", "categorias");
+  const exists = current.some((r) => String(r[0] || "").trim().toLowerCase() === clean.toLowerCase());
+  if (!exists) {
+    const nextRows = [[clean, "Material agregado desde catalogo de productos.", "Activo", "", "Asignando..."], ...current];
+    localStorage.setItem(rowsStorageKey("inventarios", "categorias"), JSON.stringify(nextRows));
+    try {
+      const saved = await window.gestionUserDb.saveDataset("inventarios", "categorias", nextRows, activeCompanyId());
+      localStorage.setItem(rowsStorageKey("inventarios", "categorias"), JSON.stringify(saved.rows));
+    } catch {
+      // Se conserva localmente hasta sincronizar
+    }
+  }
+  return true;
+}
+
 function buildForm(row = []) {
   formFields.innerHTML = currentView.fields
     .map(([label, type, option], index) => {
       const generatedValue = editIndex === null ? automaticFieldValue(index) : "";
       const rawCellValue = row[index] !== undefined ? localizeBusinessText(row[index]) : generatedValue;
       const value = normalizeInputValue(rawCellValue, type);
+      if (type === "category-select") {
+        const options = getMergedCatalogOptions("categorias", Array.isArray(option) ? option : window.TEXTILES_DEFAULT_CATEGORIES || []);
+        if (value && !options.includes(value)) options.push(value);
+        return `<div class="field field-with-adder">
+          <label><span>${escapeHtml(localizeBusinessText(label))}</span>
+            <select name="field-${index}" id="product-category-select" required>${options
+              .map((item) => `<option value="${escapeHtml(item)}"${item === value ? " selected" : ""}>${escapeHtml(item)}</option>`)
+              .join("")}</select>
+          </label>
+          <div class="inline-material-adder">
+            <input type="text" id="new-material-input" placeholder="Nuevo material (ej. Popelina)" maxlength="80" />
+            <button type="button" class="secondary-action" id="add-material-btn">+ Agregar</button>
+          </div>
+        </div>`;
+      }
+      if (type === "unit-select") {
+        const options = getMergedCatalogOptions("unidades", Array.isArray(option) ? option : window.TEXTILES_DEFAULT_UNITS || []);
+        if (value && !options.includes(value)) options.push(value);
+        return `<label class="field"><span>${escapeHtml(localizeBusinessText(label))}</span><select name="field-${index}" required>${options
+          .map((item) => `<option value="${escapeHtml(item)}"${item === value ? " selected" : ""}>${escapeHtml(item)}</option>`)
+          .join("")}</select></label>`;
+      }
       if (type === "select") {
         const localizedOptions = option.map((item) => localizeBusinessText(item));
         return `<label class="field"><span>${escapeHtml(localizeBusinessText(label))}</span><select name="field-${index}" required>${localizedOptions
@@ -1014,6 +1193,35 @@ function buildForm(row = []) {
       )}"${list}${isAutomatic ? ' readonly aria-readonly="true"' : ""} required /></label>`;
     })
     .join("");
+
+  const addMatBtn = formFields.querySelector("#add-material-btn");
+  const newMatInput = formFields.querySelector("#new-material-input");
+  const catSelect = formFields.querySelector("#product-category-select");
+  if (addMatBtn && newMatInput && catSelect) {
+    addMatBtn.addEventListener("click", async () => {
+      const material = newMatInput.value.trim();
+      if (!material) {
+        newMatInput.focus();
+        return;
+      }
+      addMatBtn.disabled = true;
+      await addQuickMaterial(material);
+      const existingOpt = [...catSelect.options].find((o) => o.value.toLowerCase() === material.toLowerCase());
+      if (existingOpt) {
+        catSelect.value = existingOpt.value;
+      } else {
+        const opt = document.createElement("option");
+        opt.value = material;
+        opt.textContent = material;
+        catSelect.appendChild(opt);
+        catSelect.value = material;
+      }
+      newMatInput.value = "";
+      addMatBtn.disabled = false;
+      showToast(`Material "${material}" agregado a categorias.`);
+    });
+  }
+
   if (currentKey === "ventas" && currentView.fields.some(([label]) => /^cliente$/i.test(label))) {
     const clientNames = moduleRows("ventas", "clientes")
       .map((client) => client[1])
@@ -1027,6 +1235,10 @@ function buildForm(row = []) {
 
 function openForm(index = null) {
   if (!currentView.fields) return;
+  if (index === null && currentView.maxRows && rows.length >= currentView.maxRows) {
+    showToast(`Solo se permiten ${currentView.maxRows} almacenes (Recepcion, Produccion en proceso y General). Puedes editar los existentes.`, true);
+    return;
+  }
   editIndex = index;
   document.querySelector("#module-form-title").textContent = index === null ? currentView.action.replace("+ ", "") : "Editar registro";
   document.querySelector("#module-form-help").textContent = `Completa la informacion de ${currentView.label.toLowerCase()} para ${
@@ -1140,29 +1352,8 @@ async function nextTargetDocument(moduleKey, viewKey) {
 async function runWorkflow(index) {
   const row = rows[index];
   const type = currentView.workflow.type;
-  const sym = activeUser().currencySymbol || "L";
-  if (type === "requisition-to-order") {
-    const { documentNumber: orderNumber } = await nextTargetDocument("compras", "ordenes");
-    await appendTargetRow("compras", "ordenes", [
-      orderNumber,
-      "Proveedor por asignar",
-      row[2],
-      row[3],
-      `${sym} 0`,
-      "Borrador",
-    ]);
-    navigate("compras", "ordenes");
-  } else if (type === "order-to-receipt") {
-    const { documentNumber: receiptNumber } = await nextTargetDocument("compras", "recepciones");
-    await appendTargetRow("compras", "recepciones", [
-      receiptNumber,
-      row[0],
-      row[1],
-      "LOT-PENDIENTE",
-      "0 m",
-      "0 m",
-      "Pendiente",
-    ]);
+  if (type === "requisition-to-receipt") {
+    sessionStorage.setItem("textiles-gh-flash", `Captura la recepcion correspondiente a la requisicion ${row[0]}.`);
     navigate("compras", "recepciones");
   } else if (type === "receipt-to-stock") {
     sessionStorage.setItem("textiles-gh-flash", `Recepcion ${row[0]} verificada en inventario.`);
@@ -1171,17 +1362,11 @@ async function runWorkflow(index) {
     const { documentNumber } = await nextTargetDocument("ventas", "pedidos");
     const detail = String(row[2] || "");
     const quantity = detail.match(/[+-]?\d+(?:[.,]\d+)?/)?.[0] || "1";
-    const product = detail.replace(/^[+-]?\d+(?:[.,]\d+)?\s*(?:m|metros?|rollos?|piezas?)?\s*/i, "") || detail;
+    const product = detail.replace(/^[+-]?\d+(?:[.,]\d+)?\s*(?:m|metros?|rollos?|piezas?|libras?)?\s*/i, "") || detail;
     await appendTargetRow("ventas", "pedidos", [documentNumber, row[1], product, quantity, "Detalle", row[3], row[4], "Pendiente"]);
     navigate("ventas", "pedidos");
   } else if (type === "order-to-invoice") {
-    const today = new Intl.DateTimeFormat(activeUser().locale || "es-HN", { day: "numeric", month: "short", year: "numeric" })
-      .format(new Date())
-      .replace(".", "");
-    const { targetView, documentNumber } = await nextTargetDocument("ventas", "facturas");
-    const sequence = documentNumber.match(/(\d+)$/)?.[1] || "1";
-    const correlative = `${targetView.autoCorrelative.prefix}-${sequence.padStart(targetView.autoCorrelative.digits, "0")}`;
-    await appendTargetRow("ventas", "facturas", [documentNumber, row[1], correlative, today, row[6], "Borrador"]);
+    sessionStorage.setItem("textiles-gh-flash", `Captura la factura del pedido ${row[0]} para ${row[1]}.`);
     navigate("ventas", "facturas");
   } else if (type === "invoice-to-payment") {
     await appendTargetRow("ventas", "cobranza", [row[0], row[1], row[3], row[4], row[4], "0-15 dias", "Por vencer"]);
@@ -1209,15 +1394,7 @@ function exportInventory() {
 }
 
 function exportReport(index = 0) {
-  const reportSources = [
-    ["ventas", "facturas"],
-    ["inventarios", "productos"],
-    ["compras", "ordenes"],
-    ["costos", "hojas"],
-    ["ventas", "cobranza"],
-    ["contabilidad", "movimientos"],
-  ];
-  const [targetModule, targetView] = currentView.type === "reports" ? reportSources[index] || ["ventas", "facturas"] : [currentKey, currentViewKey];
+  const [targetModule, targetView] = currentView.type === "reports" ? REPORT_SOURCES[index] || ["ventas", "facturas"] : [currentKey, currentViewKey];
   const viewDef = modules[targetModule]?.views?.[targetView] || currentView;
   const datasetRows = targetModule === currentKey && targetView === currentViewKey ? rows : moduleRows(targetModule, targetView);
   const headers = [...(viewDef.columns || ["Columna"])];
@@ -1271,6 +1448,12 @@ function initializePage() {
     showToast(flash);
   }
 
+  if (currentView.type === "purchase-receipts") {
+    return window.CommercialDocumentsUI.renderCommercialDocumentsView("purchase_receipt");
+  }
+  if (currentView.type === "sales-invoices") {
+    return window.CommercialDocumentsUI.renderCommercialDocumentsView("sales_invoice");
+  }
   if (currentView.type === "reports") {
     renderReports();
     syncDataset();
@@ -1311,6 +1494,8 @@ function initializePage() {
 view.addEventListener("click", async (event) => {
   const posButton = event.target.closest("[data-pos]");
   if (posButton) return handlePosAction(posButton);
+  const reportViewButton = event.target.closest("[data-report-view]");
+  if (reportViewButton) return openReportScreen(Number(reportViewButton.dataset.reportView));
   const reportButton = event.target.closest("[data-report]");
   if (reportButton) return exportReport(Number(reportButton.dataset.report));
   const button = event.target.closest("[data-action]");

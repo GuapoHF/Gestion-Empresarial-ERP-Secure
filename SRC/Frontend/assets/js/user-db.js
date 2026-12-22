@@ -326,14 +326,50 @@ async function cancelSalesNote(id, reason, companyId) {
   return data.note;
 }
 
+async function listDocuments(filters = {}, companyId) {
+  return requestJson(`/documents?${companyQuery(filters, companyId)}`);
+}
+
+async function getDocument(id, companyId) {
+  const data = await requestJson(`/documents/${encodeURIComponent(id)}?${companyQuery({}, companyId)}`);
+  return data.document;
+}
+
+async function createDocument(payload, companyId) {
+  const data = await requestJson("/documents", {
+    method: "POST",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.document;
+}
+
+async function updateDocument(id, payload, companyId) {
+  const data = await requestJson(`/documents/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: { ...payload, companyId: companyId || getCurrentUser()?.companyId },
+  });
+  return data.document;
+}
+
+async function deleteDocument(id, companyId) {
+  return requestJson(`/documents/${encodeURIComponent(id)}?${companyQuery({}, companyId)}`, {
+    method: "DELETE",
+  });
+}
+
 window.gestionUserDb = {
   applyDatasetOps,
   cancelSalesNote,
   correctSalesNote,
+  createDocument,
   createSalesNote,
+  deleteDocument,
+  getDocument,
   getInventoryComparison,
   getSalesNote,
+  listDocuments,
   listSalesNotes,
+  updateDocument,
   approveRegistration,
   createEmployee,
   createUser,

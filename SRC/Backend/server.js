@@ -21,6 +21,7 @@ const { ensureAccountingTables, getAccountingReport } = require("./modules/accou
 const { ensureInventoryTables, getInventoryComparison } = require("./modules/inventory");
 const { cancelSalesNote, correctSalesNote, createSalesNote, ensureSalesNotesTables, getSalesNote, listSalesNotes } = require("./modules/sales-notes");
 const { createEmployee, deleteEmployee, ensureEmployeesTable, getEmployee, listEmployees, updateEmployee } = require("./modules/employees");
+const { createDocument, deleteDocument, ensureDocumentsTable, getDocument, listDocuments, updateDocument } = require("./modules/documents");
 const { assertAllowedFields } = require("./config/validator");
 const { stripBotFields, verifyBotProtection } = require("./config/security");
 const { validateAndPrepareUpload } = require("./config/file-security");
@@ -459,6 +460,42 @@ async function handleApi(request, response, requestUrl) {
     sendJson(response, 200, { note, message: `Nota ${note.folio} cancelada.` }, request);
     return true;
   }
+  if (route === "/api/documents" && request.method === "GET") {
+    sendJson(response, 200, await listDocuments(sessionUser, Object.fromEntries(requestUrl.searchParams)), request);
+    return true;
+  }
+  if (route === "/api/documents" && request.method === "POST") {
+    const doc = await createDocument(sessionUser, await parseJsonBody(request, 2 * 1024 * 1024), clientIp);
+    sendJson(response, 201, { document: doc, message: `Documento ${doc.docNumber} registrado correctamente.` }, request);
+    return true;
+  }
+  const documentMatch = route.match(/^\/api\/documents\/(\d+)$/);
+  if (documentMatch && request.method === "GET") {
+    sendJson(
+      response,
+      200,
+      { document: await getDocument(sessionUser, documentMatch[1], requestUrl.searchParams.get("companyId") || undefined) },
+      request
+    );
+    return true;
+  }
+  if (documentMatch && request.method === "PUT") {
+    const doc = await updateDocument(sessionUser, documentMatch[1], await parseJsonBody(request, 2 * 1024 * 1024), clientIp);
+    sendJson(response, 200, { document: doc, message: `Documento ${doc.docNumber} actualizado correctamente.` }, request);
+    return true;
+  }
+  if (documentMatch && request.method === "DELETE") {
+    sendJson(
+      response,
+      200,
+      {
+        ...(await deleteDocument(sessionUser, documentMatch[1], requestUrl.searchParams.get("companyId") || undefined, clientIp)),
+        message: "Documento eliminado correctamente.",
+      },
+      request
+    );
+    return true;
+  }
   if (route === "/api/records/ops" && request.method === "POST") {
     sendJson(response, 200, await applyDatasetOps(sessionUser, await parseJsonBody(request, 2 * 1024 * 1024)), request);
     return true;
@@ -529,6 +566,7 @@ async function start() {
   await ensureEmployeesTable();
   await ensureSalesNotesTables();
   await ensureInventoryTables();
+  await ensureDocumentsTable();
   const server = http.createServer(handleRequest);
   server.listen(PORT, () => {
     console.log(`Servidor iniciado en http://localhost:${PORT}`);

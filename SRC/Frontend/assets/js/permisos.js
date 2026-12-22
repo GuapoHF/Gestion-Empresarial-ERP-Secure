@@ -24,7 +24,6 @@ const MODULE_DEFINITIONS = [
     views: [
       { key: "proveedores", label: "Proveedores" },
       { key: "requisiciones", label: "Requisiciones" },
-      { key: "ordenes", label: "Ordenes de Compra" },
       { key: "recepciones", label: "Recepciones" },
       { key: "pagos", label: "Cuentas por Pagar" },
     ],
@@ -73,6 +72,13 @@ function buildPresetForRole(roleName) {
       costos: [true, true, true, true],
     },
     Inventarios: {
+      inventarios: [true, true, true, false],
+      compras: [false, false, false, false],
+      ventas: [false, false, false, false],
+      contabilidad: [false, false, false, false],
+      costos: [false, false, false, false],
+    },
+    Produccion: {
       inventarios: [true, true, true, false],
       compras: [false, false, false, false],
       ventas: [false, false, false, false],
@@ -327,6 +333,7 @@ saveButton.addEventListener("click", async () => {
       position: detailed.position,
       branch: detailed.branch,
       systemRole: roleSelect.value,
+      employmentType: detailed.employmentType || "Permanente",
       permissions: currentPermissions,
     });
     const idx = employees.findIndex((item) => item.id === updated.id);
@@ -347,7 +354,7 @@ saveButton.addEventListener("click", async () => {
     const user = window.gestionUserDb.getCurrentUser();
     employees = await window.gestionUserDb.listEmployees({
       status: "Activo",
-      companyId: user?.isGlobalAdmin ? "all" : user?.companyId,
+      companyId: user?.companyId,
     });
     if (employees.length) {
       selectEmployee(employees[0]);
